@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Button,
   Combobox,
   Group,
   Paper,
@@ -21,6 +22,7 @@ import {
 
 import { ColoredPart } from "@/components/colored-part";
 import { HintStateBadge } from "@/components/hint-state-badge";
+import { HintSummary } from "@/components/hint-summary";
 import type { LinkedHint } from "@/lib/hint-links";
 import type { HintId } from "@/lib/hint-store";
 import { playerPart } from "@/lib/server-feed";
@@ -36,8 +38,14 @@ const HIGHLIGHT_STYLE: Record<`--${string}`, string> = {
   "--mantine-primary-color-contrast": "var(--mantine-color-text)",
 };
 
+/** A way to ask the server, or why that is not possible. */
+export type LinkMenuAsk =
+  { label: string; onAsk: (search: string) => void } | string;
+
 type LinkMenuProps = {
   title: string;
+  /** The hint that the arrow was drawn from. */
+  hint: LinkedHint;
   /** Shown when there is nothing to pick. */
   emptyText: string;
   hints: readonly LinkedHint[];
@@ -46,18 +54,22 @@ type LinkMenuProps = {
   left: number;
   top: number;
   onPick: (id: HintId) => void;
+  /** Asks the server for a hint that isn't there yet, given what was typed. */
+  ask: LinkMenuAsk;
   onClose: () => void;
 };
 
 /** Picks the hint at the other end of an arrow. */
 export function LinkMenu({
   title,
+  hint: drawnFrom,
   emptyText,
   hints,
   self,
   left,
   top,
   onPick,
+  ask,
   onClose,
 }: LinkMenuProps): ReactElement {
   const [search, setSearch] = useState<string>("");
@@ -95,8 +107,11 @@ export function LinkMenu({
       role="dialog"
       aria-label={title}
     >
-      <Text size="sm" fw={500} mb={6}>
+      <Text size="sm" fw={500}>
         {title}
+      </Text>
+      <Text size="xs" mb={6}>
+        <HintSummary hint={drawnFrom} self={self} />
       </Text>
       {hints.length === 0 ? (
         <Text size="sm" c="dimmed">
@@ -120,7 +135,7 @@ export function LinkMenu({
             />
           </Combobox.EventsTarget>
           <Combobox.Options style={HIGHLIGHT_STYLE}>
-            <ScrollArea.Autosize mah={230} type="auto">
+            <ScrollArea.Autosize mah={150} type="auto">
               {matches.map((hint: LinkedHint): ReactElement => (
                 <Combobox.Option key={hint.id} value={hint.id}>
                   <Group justify="space-between" wrap="nowrap" gap="xs">
@@ -148,6 +163,21 @@ export function LinkMenu({
             </ScrollArea.Autosize>
           </Combobox.Options>
         </Combobox>
+      )}
+      {typeof ask === "string" ? (
+        <Text size="xs" c="dimmed" mt="xs">
+          {ask}
+        </Text>
+      ) : (
+        <Button
+          size="compact-sm"
+          variant="light"
+          fullWidth
+          mt="xs"
+          onClick={(): void => ask.onAsk(search.trim())}
+        >
+          {ask.label}
+        </Button>
       )}
     </Paper>
   );

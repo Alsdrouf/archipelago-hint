@@ -102,6 +102,18 @@ export function HintTable({
                       )}
                     </Text>
                   ))}
+                  {hint.missing
+                    .filter(
+                      (item: string): boolean =>
+                        !hint.needs.some(
+                          (need: RoomHint): boolean => need.item === item,
+                        ),
+                    )
+                    .map((item: string): ReactElement => (
+                      <Text key={item} size="sm" title="Not received yet">
+                        <ColoredPart kind="progression" text={item} />
+                      </Text>
+                    ))}
                 </Stack>
               </Table.Td>
               <Table.Td>{hint.unlocks > 0 ? hint.unlocks : ""}</Table.Td>

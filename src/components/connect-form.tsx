@@ -3,6 +3,7 @@
 import {
   Alert,
   Button,
+  Checkbox,
   Grid,
   Paper,
   PasswordInput,
@@ -12,7 +13,14 @@ import {
   Title,
 } from "@mantine/core";
 import type { UseFormReturnType } from "@mantine/form";
-import { useState, type ChangeEvent, type ReactElement } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type ReactElement,
+} from "react";
 
 import {
   ConnectError,
@@ -22,6 +30,15 @@ import {
   type ConnectionDetails,
   type ServerAddress,
 } from "@/lib/archipelago";
+import {
+  isRemembering,
+  loadConnection,
+  saveConnection,
+  setRemembering,
+  startAutoLogin,
+  subscribeToRemembering,
+  type SavedConnection,
+} from "@/lib/saved-connection";
 
 type ConnectFormProps = {
   form: UseFormReturnType<ConnectionDetails>;
@@ -36,15 +53,40 @@ export function ConnectForm({
 }: ConnectFormProps): ReactElement {
   const [formError, setFormError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState<boolean>(false);
+  const remember: boolean = useSyncExternalStore(
+    subscribeToRemembering,
+    isRemembering,
+    (): boolean => true,
+  );
 
-  async function handleSubmit(details: ConnectionDetails): Promise<void> {
+  const restore = useEffectEvent((): void => {
+    const saved: SavedConnection | null = loadConnection();
+    if (!saved) return;
+    form.setValues(saved.details);
+    if (startAutoLogin() && saved.autoLogin) {
+      void handleSubmit(saved.details, true);
+    }
+  });
+  // The server can't read the browser's storage, so this waits for the browser.
+  useEffect((): void => restore(), []);
+
+  async function handleSubmit(
+    details: ConnectionDetails,
+    isAutomatic: boolean = false,
+  ): Promise<void> {
     if (connecting) return;
 
     setFormError(null);
     setConnecting(true);
     try {
       await onConnect(details);
+      if (isRemembering()) saveConnection({ details, autoLogin: true });
     } catch (error: unknown) {
+      if (isAutomatic) {
+        const withoutPassword: ConnectionDetails = { ...details, password: "" };
+        saveConnection({ details: withoutPassword, autoLogin: false });
+        form.setValues(withoutPassword);
+      }
       if (error instanceof ConnectError && error.field) {
         form.setFieldError(error.field, error.message);
       } else {
@@ -65,6 +107,10 @@ export function ConnectForm({
     );
     form.setFieldValue("host", host);
     if (port !== undefined) form.setFieldValue("port", port);
+  }
+
+  function handleRememberChange(event: ChangeEvent<HTMLInputElement>): void {
+    setRemembering(event.currentTarget.checked);
   }
 
   return (
@@ -127,6 +173,13 @@ export function ConnectForm({
             description="Leave empty if the room has no password."
             disabled={connecting}
             autoComplete="off"
+          />
+          <Checkbox
+            label="Remember me and log in automatically"
+            description="Saved in this browser only, with the password unencrypted. Untick it on a shared computer."
+            checked={remember}
+            onChange={handleRememberChange}
+            disabled={connecting}
           />
           {(formError !== null || connectionLost) && !connecting && (
             <Alert

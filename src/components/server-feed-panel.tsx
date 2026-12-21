@@ -22,6 +22,7 @@ import {
 
 import { ColoredPart } from "@/components/colored-part";
 import { MessageInput } from "@/components/message-input";
+import { useAddressState } from "@/lib/address";
 import type {
   FeedCategory,
   FeedMessage,
@@ -60,7 +61,11 @@ export function ServerFeedPanel({
     feed.getSnapshot,
     feed.getSnapshot,
   );
-  const [filter, setFilter] = useState<FeedFilter>("all");
+  const [filter, setFilter] = useAddressState<FeedFilter>(
+    "feed",
+    "all",
+    FILTERS.map(({ value }: { value: FeedFilter }): FeedFilter => value),
+  );
   const [following, setFollowing] = useState<boolean>(true);
   const viewport = useRef<HTMLDivElement>(null);
 

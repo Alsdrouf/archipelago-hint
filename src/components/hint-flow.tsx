@@ -1,6 +1,13 @@
 "use client";
 
-import { Alert, Box, Button, Group, Stack } from "@mantine/core";
+import {
+  Alert,
+  Box,
+  Button,
+  Group,
+  Stack,
+  useComputedColorScheme,
+} from "@mantine/core";
 import {
   Background,
   Controls,
@@ -12,8 +19,10 @@ import {
   type OnConnectStartParams,
   type ReactFlowInstance,
 } from "@xyflow/react";
+import type { Client } from "archipelago.js";
 import { useState, type MouseEvent, type ReactElement } from "react";
 
+import { AskHintModal, type HintRequest } from "@/components/ask-hint-modal";
 import {
   createHintEdge,
   createHintNode,
@@ -26,13 +35,14 @@ import {
   LINK_MENU_HEIGHT,
   LINK_MENU_WIDTH,
   LinkMenu,
+  type LinkMenuAsk,
 } from "@/components/link-menu";
 import {
   getLinkProblem,
   type HintLink,
   type LinkedHint,
 } from "@/lib/hint-links";
-import type { HintId, HintNeeds } from "@/lib/hint-store";
+import type { HintId, HintNeeds, HintPlayer } from "@/lib/hint-store";
 import { NODE_HEIGHT, NODE_WIDTH } from "@/lib/map-arrange";
 import type { MapLayout, Place } from "@/lib/map-layout";
 
@@ -52,6 +62,7 @@ type OpenArrow = {
 };
 
 type HintFlowProps = {
+  client: Client;
   /** Tells maps on the same page apart. */
   id: string;
   height: number;
@@ -81,6 +92,7 @@ type HintFlowProps = {
 
 /** A map of hints on which arrows can be drawn and removed. */
 export function HintFlow({
+  client,
   id,
   height,
   viewKey,
@@ -105,6 +117,12 @@ export function HintFlow({
   );
   const [problem, setProblem] = useState<string | null>(null);
   const [openArrow, setOpenArrow] = useState<OpenArrow | null>(null);
+  /** The arrow whose other end is being asked from the server. */
+  const [asked, setAsked] = useState<{
+    arrow: OpenArrow;
+    request: HintRequest;
+  } | null>(null);
+  const colorScheme: "light" | "dark" = useComputedColorScheme("light");
   const [flow, setFlow] = useState<ReactFlowInstance<
     HintNode,
     HintEdge
@@ -219,6 +237,48 @@ export function HintFlow({
     );
   }
 
+  /**
+   * Servers only give hints for the player's own items and locations, so only
+   * the player at the other end of the arrow can ask.
+   */
+  function getAsk(arrow: OpenArrow, hint: LinkedHint): LinkMenuAsk {
+    const { isSource }: OpenArrow = arrow;
+    const asker: HintPlayer = isSource ? hint.receiver : hint.finder;
+    if (asker.slot !== self.slot && !asker.members.includes(self.slot)) {
+      return `Not hinted yet? Only ${asker.name} can ask the server for it.`;
+    }
+    return {
+      label: isSource
+        ? "Ask the server what a location holds"
+        : "Ask the server where an item is",
+      onAsk: (search: string): void => {
+        setOpenArrow(null);
+        // The new card goes where the arrow was dropped, so the others stay put.
+        if (arrow.place) onMove?.(new Map<HintId, Place>(), true);
+        setAsked({
+          arrow,
+          request: {
+            source: isSource ? "locations" : "items",
+            names: {
+              locations: isSource ? search : "",
+              items: isSource ? "" : search || (hint.missing[0] ?? ""),
+            },
+          },
+        });
+      },
+    };
+  }
+
+  /** The hint may not be in the list yet, but the link can wait for it. */
+  function handleHinted(id: HintId, arrow: OpenArrow): string | null {
+    const [from, to]: [HintId, HintId] = arrow.isSource
+      ? [arrow.id, id]
+      : [id, arrow.id];
+    const found: string | null = byId.has(id) ? getProblem(from, to) : null;
+    if (found === null) handlePick(id, arrow);
+    return found;
+  }
+
   /** Does the same as drawing an arrow, for keyboards and small screens. */
   function openMenu(isSource: boolean): void {
     if (currentId === undefined) return;
@@ -234,6 +294,8 @@ export function HintFlow({
 
   const openHint: LinkedHint | undefined =
     openArrow === null ? undefined : byId.get(openArrow.id);
+  const askedFrom: LinkedHint | undefined =
+    asked === null ? undefined : byId.get(asked.arrow.id);
   const pickable: LinkedHint[] = openArrow
     ? hints
         .filter(
@@ -272,6 +334,23 @@ export function HintFlow({
 
   return (
     <Stack gap="xs">
+      <AskHintModal
+        client={client}
+        request={
+          asked && askedFrom
+            ? {
+                ...asked.request,
+                link: {
+                  hint: askedFrom,
+                  isNeeded: !asked.arrow.isSource,
+                  onHinted: (id: HintId): string | null =>
+                    handleHinted(id, asked.arrow),
+                },
+              }
+            : null
+        }
+        onClose={(): void => setAsked(null)}
+      />
       {currentId !== undefined && (
         <Group gap="xs">
           <Button
@@ -304,6 +383,7 @@ export function HintFlow({
                 ? `What does ${openHint.item} unlock?`
                 : `What does ${openHint.item} need first?`
             }
+            hint={openHint}
             emptyText={
               openArrow.isSource
                 ? `No other hint in ${openHint.receiver.name}'s world can wait for this one.`
@@ -314,6 +394,7 @@ export function HintFlow({
             left={openArrow.left}
             top={openArrow.top}
             onPick={(picked: HintId): void => handlePick(picked, openArrow)}
+            ask={getAsk(openArrow, openHint)}
             onClose={(): void => setOpenArrow(null)}
           />
         )}
@@ -337,6 +418,8 @@ export function HintFlow({
         <ReactFlow<HintNode, HintEdge>
           id={id}
           key={viewKey}
+          // It would otherwise follow the system instead of the page.
+          forceColorMode={colorScheme}
           nodes={nodes}
           edges={edges}
           nodeTypes={NODE_TYPES}

@@ -9,6 +9,11 @@ Enter the server, port, slot name and, if the room has one, the password. The
 server defaults to `archipelago.gg`. Rooms there each get their own port, which
 is shown on the room page; 38281 is the default for self-hosted servers.
 
+The details of the last room are remembered in your browser, unless you untick
+"Remember me and log in automatically". The password is stored there unencrypted.
+Opening the page then logs in by itself. If that fails, the password is erased and it
+stops trying until you connect again.
+
 Once connected, the page shows the room, its players with their status (offline,
 online, ready, playing or finished) and a live server feed that
 can be filtered by items, hints and chat. Your own progress is always shown next
@@ -29,16 +34,21 @@ The filters are `status`, `isBlocking` (`true` or `false`), `itemFor`, `inTheWor
 `location`, `type` and `game`. Put names with spaces in quotes. `me`
 is short for your own username, which works too. The search starts
 with what you can do now; clear it to see every hint that is not found yet.
+"Save filter" keeps the current search as a button under a name of your choice, in
+your browser only. Raising `QUERY_VERSION` in `src/lib/hint-query.ts` deletes them.
+
 Archipelago servers don't
 share game logic. For Balatro the app knows the rules, so a location such as
 "Nebula Deck Ante 2 Orange Stake" is blocked until "Nebula Deck Orange Stake" is
-found. For other games, mark which hints have to be found before another one can
+found. In your own Balatro world, hints on a deck or
+stake you have not received yet are blocked too. For other games, mark which hints have to be found before another one can
 be reached (or add the game's rules to `src/lib/hint-rules.ts`). The links are kept in
 the room's data storage, so everyone using this app there sees them. The map
 draws them, and can also guess at possible links in games without rules. On the map
 you can move the cards, which is remembered in your browser only, and drag from one
 card's dot to another card to add a link for everyone. Dropping it on an empty spot
-opens a list of the hints that fit. Clicking a hint opens a small map of what it needs
+opens a list of the hints that fit, and can ask the server for a new one, which is
+then linked by itself. Servers only answer for your own items and locations. Clicking a hint opens a small map of what it needs
 and unlocks, which can be edited the same way.
 
 Anyone can star a hint as a priority, which everyone using the app sees too.
@@ -50,6 +60,9 @@ opens its hint, or asks for one. It has the same search, plus `isHinted`, and it
 
 The items tab lists what you received, newest first or added up, and can be searched
 with `type`, `from`, `item` and `location`.
+
+The open tab, the searches and the views are kept in the page's address, so they
+survive a refresh and can be bookmarked. Room details are never put in it.
 
 The browser connects straight to the Archipelago server, trying `wss://` first
 and then `ws://`. If you serve this app over HTTPS, browsers only allow `wss://`.

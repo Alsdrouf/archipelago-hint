@@ -1,9 +1,11 @@
 "use client";
 
 import { Group, Stack, Switch, Text } from "@mantine/core";
+import type { Client } from "archipelago.js";
 import { useMemo, useState, type ChangeEvent, type ReactElement } from "react";
 
 import { HintFlow, type AddedCard } from "@/components/hint-flow";
+import { useAddressSwitch } from "@/lib/address";
 import { getLinks, type HintLink, type LinkedHint } from "@/lib/hint-links";
 import type { HintId, HintNeeds, RoomHint } from "@/lib/hint-store";
 import { placeCards } from "@/lib/map-arrange";
@@ -64,6 +66,7 @@ function withChains(
 }
 
 type HintMapProps = {
+  client: Client;
   /** Hints that match the filters. */
   shown: readonly LinkedHint[];
   hints: readonly LinkedHint[];
@@ -81,6 +84,7 @@ type HintMapProps = {
 };
 
 export function HintMap({
+  client,
   shown,
   hints,
   needs,
@@ -92,8 +96,8 @@ export function HintMap({
   onLink,
   onUnlink,
 }: HintMapProps): ReactElement {
-  const [wantsPossible, setWantsPossible] = useState<boolean>(false);
-  const [wantsAll, setWantsAll] = useState<boolean>(false);
+  const [wantsPossible, setWantsPossible] = useAddressSwitch("possibleLinks");
+  const [wantsAll, setWantsAll] = useAddressSwitch("unlinkedHints");
   const [layout, setLayout] = useState<MapLayout>((): MapLayout =>
     loadMapLayout(room),
   );
@@ -223,6 +227,7 @@ export function HintMap({
       )}
       {drawn.length > 0 ? (
         <HintFlow
+          client={client}
           id="hint-map"
           height={560}
           // Start over with a fitted view for another search, but not when

@@ -1,0 +1,55 @@
+/* The sun's disc grows and turns blue, its rays fold in, and a shadow moves
+   over it to leave a moon. */
+.icon {
+  --icon-transition: 500ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  color: var(--mantine-color-yellow-6);
+  transition: color var(--icon-transition);
+}
+
+.disc,
+.rays,
+.shadow {
+  transition:
+    transform var(--icon-transition),
+    opacity var(--icon-transition);
+}
+
+.disc,
+.rays {
+  transform-origin: 12px 12px;
+}
+
+.disc {
+  transform: scale(0.5);
+}
+
+.shadow {
+  transform: translate(14px, -14px);
+}
+
+.icon[data-dark] {
+  color: var(--mantine-color-blue-7);
+}
+
+.icon[data-dark] .disc {
+  transform: none;
+}
+
+.icon[data-dark] .rays {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.3);
+}
+
+.icon[data-dark] .shadow {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon,
+  .disc,
+  .rays,
+  .shadow {
+    transition: none;
+  }
+}

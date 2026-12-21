@@ -10,6 +10,8 @@ const WAITING: string = "status: blocked and itemFor: me";
 
 const EXAMPLES: readonly QueryExample[] = [
   { label: "What I can do", query: CAN_DO },
+  // Servers don't keep who asked, but players can only ask for their own items.
+  { label: "What I asked for", query: "itemFor: me" },
   { label: "My blocked items", query: WAITING },
   { label: "Both", query: `(${CAN_DO}) or (${WAITING})` },
   { label: "Priorities", query: "priority: any" },
@@ -21,6 +23,7 @@ export function HintSearch(props: HintSearchProps): ReactElement {
   return (
     <QuerySearch
       {...props}
+      kind="hints"
       placeholder="Type a name, or a filter such as status: open"
       examples={EXAMPLES}
       note="Found hints are hidden unless you add status: found or status: any."

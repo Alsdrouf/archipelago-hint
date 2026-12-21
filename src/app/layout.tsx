@@ -1,4 +1,5 @@
 import "@mantine/core/styles.css";
+import "./color-scheme-fade.css";
 
 import {
   ColorSchemeScript,

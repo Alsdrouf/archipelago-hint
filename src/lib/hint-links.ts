@@ -7,6 +7,8 @@ export type LinkedHint = RoomHint & {
   state: HintState;
   /** Hints needed first, found or not. */
   needs: readonly RoomHint[];
+  /** Items the finder still has to receive, hinted or not, as far as we know. */
+  missing: readonly string[];
   /** Hints that can't be reached before this one, directly or further on. */
   unlocks: number;
 };
@@ -35,6 +37,7 @@ function reachable(
 export function linkHints(
   hints: readonly RoomHint[],
   needs: HintNeeds,
+  missingItems: ReadonlyMap<HintId, readonly string[]>,
 ): LinkedHint[] {
   const byId: Map<HintId, RoomHint> = new Map<HintId, RoomHint>(
     hints.map((hint: RoomHint): [HintId, RoomHint] => [hint.id, hint]),
@@ -51,9 +54,12 @@ export function linkHints(
     const needed: RoomHint[] = (needs[hint.id] ?? [])
       .map((id: HintId): RoomHint | undefined => byId.get(id))
       .filter((need: RoomHint | undefined): need is RoomHint => !!need);
-    const blocked: boolean = needed.some(
-      (need: RoomHint): boolean => !need.found,
-    );
+    const missing: readonly string[] = hint.found
+      ? []
+      : (missingItems.get(hint.id) ?? []);
+    const blocked: boolean =
+      missing.length > 0 ||
+      needed.some((need: RoomHint): boolean => !need.found);
     const unlocks: Set<HintId> = reachable(
       hint.id,
       (id: HintId): readonly HintId[] => neededBy.get(id) ?? [],
@@ -63,6 +69,7 @@ export function linkHints(
       ...hint,
       state: hint.found ? "found" : blocked ? "blocked" : "open",
       needs: needed,
+      missing,
       unlocks: hint.found ? 0 : unlocks.size,
     };
   });

@@ -22,6 +22,7 @@ import {
   type QueryContext,
   type QuerySelf,
 } from "@/lib/hint-query";
+import { useAddressState } from "@/lib/address";
 import type { HintId } from "@/lib/hint-store";
 import { useQuery, type Query } from "@/lib/use-query";
 import { useLinkedHints, type LinkedHints } from "@/lib/use-linked-hints";
@@ -36,7 +37,10 @@ const VIEWS: { value: View; label: string }[] = [
 export function HintsPanel({ client }: { client: Client }): ReactElement {
   const room: LinkedHints = useLinkedHints(client);
   const { status, hints, linked, needs, ruleNeeds }: LinkedHints = room;
-  const [view, setView] = useState<View>("list");
+  const [view, setView] = useAddressState<View>("hintView", "list", [
+    "list",
+    "map",
+  ]);
   const [editedId, setEditedId] = useState<HintId | null>(null);
 
   const self: Player = client.players.self;
@@ -45,7 +49,7 @@ export function HintsPanel({ client }: { client: Client }): ReactElement {
     (): QueryContext => createQueryContext(hints, { slot, name, alias }),
     [hints, slot, name, alias],
   );
-  const query: Query = useQuery(CAN_DO, context);
+  const query: Query = useQuery("hintFilter", CAN_DO, context);
   const { applied, appliedText }: Query = query;
   const shown: LinkedHint[] = useMemo(
     (): LinkedHint[] => searchHints(linked, applied),
@@ -108,6 +112,7 @@ export function HintsPanel({ client }: { client: Client }): ReactElement {
               />
             ) : (
               <HintMap
+                client={client}
                 shown={shown}
                 hints={linked}
                 needs={needs}
@@ -124,6 +129,7 @@ export function HintsPanel({ client }: { client: Client }): ReactElement {
         )}
       </Stack>
       <HintNeedsModal
+        client={client}
         hintId={editedId}
         room={room}
         self={self}

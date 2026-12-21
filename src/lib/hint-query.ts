@@ -5,6 +5,13 @@ import type { ReceivedItem } from "@/lib/item-store";
 import type { ItemKind } from "@/lib/server-feed";
 
 /**
+ * Raise this when a filter is renamed or removed, or means something else. It
+ * deletes every filter that users saved, since those could be wrong by then.
+ * Adding a filter or a value needs no change.
+ */
+export const QUERY_VERSION: number = 1;
+
+/**
  * The search language for hints, checks and items, for example:
  * (status: open and inTheWorldOf: me) or (status: blocked and itemFor: me)
  */
@@ -110,14 +117,14 @@ type StatusOption<State extends string> = {
 
 const HINT_STATUSES: readonly StatusOption<HintState>[] = [
   { value: "open", description: "Can be done now" },
-  { value: "blocked", description: "Needs another hint first" },
+  { value: "blocked", description: "Needs another hint or item first" },
   { value: "found", description: "Already done" },
   { value: "any", description: "Found hints too" },
 ];
 
 const CHECK_STATUSES: readonly StatusOption<CheckState>[] = [
   { value: "left", description: "Not done, and no hint says it is blocked" },
-  { value: "blocked", description: "Needs another hint first" },
+  { value: "blocked", description: "Needs another hint or item first" },
   { value: "done", description: "Already checked" },
   { value: "any", description: "Done checks too" },
 ];
@@ -851,6 +858,88 @@ export function getQuerySuggestions(
       label.toLowerCase().startsWith(typed.toLowerCase()),
     ),
   };
+}
+
+/** The other values for the filter at the caret, or null when there are none. */
+export function getReplacements(
+  text: string,
+  caret: number,
+  context: QueryContext,
+): QuerySuggestions | null {
+  const tokens: Token[] = tokenize(text);
+  const index: number = tokens.findIndex(
+    ({ type, start }: Token, at: number): boolean => {
+      const value: Token | undefined = tokens[at + 2];
+      return (
+        type === "word" &&
+        tokens[at + 1]?.type === ":" &&
+        (value?.type === "word" || value?.type === "quoted") &&
+        // Otherwise it is the name of the next filter.
+        tokens[at + 3]?.type !== ":" &&
+        start <= caret &&
+        caret <= value.end
+      );
+    },
+  );
+  const name: Token | undefined = tokens[index];
+  const current: Token | undefined = tokens[index + 2];
+  if (!name || !current) return null;
+
+  const options: QuerySuggestion[] = (
+    findField(name.text, context)?.values(context) ?? []
+  )
+    .filter(
+      ({ value }: QueryOption): boolean =>
+        value.toLowerCase() !== current.text.toLowerCase(),
+    )
+    .slice(0, MAX_SUGGESTIONS)
+    .map(({ value, description }: QueryOption): QuerySuggestion => ({
+      insert: quoteIfNeeded(value),
+      label: value,
+      description,
+    }));
+  return options.length > 0
+    ? { start: current.start, end: current.end, options }
+    : null;
+}
+
+/**
+ * Whether what was just typed is finished, so that a space can follow: the
+ * colon of a filter, or a value that can't become another known one.
+ */
+export function isReadyForSpace(
+  text: string,
+  caret: number,
+  context: QueryContext,
+): boolean {
+  if (/^[\s)]/.test(text.slice(caret))) return false;
+  const tokens: Token[] = tokenize(text);
+  const index: number = tokens.findIndex(
+    ({ end }: Token): boolean => end === caret,
+  );
+  const token: Token | undefined = tokens[index];
+  const isColon: boolean = token?.type === ":";
+  const colon: Token | undefined = isColon ? token : tokens[index - 1];
+  const name: Token | undefined = tokens[index - (isColon ? 1 : 2)];
+  if (!token || colon?.type !== ":" || name?.type !== "word") return false;
+  const field: Field | undefined = findField(name.text, context);
+  if (!field) return false;
+  if (isColon) return true;
+  if (token.type === "quoted") return token.closed;
+  if (token.type !== "word") return false;
+
+  const typed: string = token.text.toLowerCase();
+  const matches: QueryOption[] = field
+    .values(context)
+    .filter(({ value }: QueryOption): boolean =>
+      value.toLowerCase().startsWith(typed),
+    );
+  return (
+    matches.length > 0 &&
+    matches.every(
+      ({ value }: QueryOption): boolean => value.toLowerCase() === typed,
+    )
+  );
 }
 
 const STATE_ORDER: Record<HintState, number> = {

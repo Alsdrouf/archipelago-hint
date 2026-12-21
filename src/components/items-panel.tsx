@@ -2,16 +2,12 @@
 
 import { Group, SegmentedControl, Stack, Table, Text } from "@mantine/core";
 import type { Client, Player } from "archipelago.js";
-import {
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type ReactElement,
-} from "react";
+import { useMemo, useSyncExternalStore, type ReactElement } from "react";
 
 import { ColoredPart } from "@/components/colored-part";
 import { PagedTable } from "@/components/paged-table";
 import { QuerySearch, type QueryExample } from "@/components/query-search";
+import { useAddressState } from "@/lib/address";
 import type { ClientStore } from "@/lib/client-store";
 import {
   createQueryContext,
@@ -81,7 +77,10 @@ export function ItemsPanel({ client }: { client: Client }): ReactElement {
     store.getSnapshot,
     store.getSnapshot,
   );
-  const [view, setView] = useState<View>("history");
+  const [view, setView] = useAddressState<View>("itemView", "history", [
+    "history",
+    "totals",
+  ]);
   const self: Player = client.players.self;
   const { slot, name, alias }: QuerySelf = self;
 
@@ -96,7 +95,7 @@ export function ItemsPanel({ client }: { client: Client }): ReactElement {
       }),
     [items, slot, name, alias],
   );
-  const query: Query = useQuery("", context);
+  const query: Query = useQuery("itemFilter", "", context);
   const { applied }: Query = query;
   const shown: ReceivedItem[] = useMemo(
     (): ReceivedItem[] =>
@@ -143,6 +142,7 @@ export function ItemsPanel({ client }: { client: Client }): ReactElement {
         />
       </Group>
       <QuerySearch
+        kind="items"
         query={query}
         context={context}
         placeholder="Type a name, or a filter such as type: progression"

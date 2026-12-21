@@ -1,5 +1,6 @@
 "use client";
 
+import type { Client } from "archipelago.js";
 import { useState, type ReactElement } from "react";
 
 import { HintFlow, type AddedCard } from "@/components/hint-flow";
@@ -26,6 +27,7 @@ type MovedCards = {
 };
 
 type HintChainProps = {
+  client: Client;
   hint: LinkedHint;
   hints: readonly LinkedHint[];
   needs: HintNeeds;

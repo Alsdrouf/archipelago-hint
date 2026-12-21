@@ -1,8 +1,9 @@
 import type { Client } from "archipelago.js";
 import { useMemo, useSyncExternalStore } from "react";
 
+import type { ClientStore } from "@/lib/client-store";
 import { linkHints, type LinkedHint } from "@/lib/hint-links";
-import { getRuleNeeds, mergeNeeds } from "@/lib/hint-rules";
+import { getMissingItems, getRuleNeeds, mergeNeeds } from "@/lib/hint-rules";
 import {
   getHintStore,
   type HintId,
@@ -11,6 +12,7 @@ import {
   type HintStore,
   type RoomHint,
 } from "@/lib/hint-store";
+import { getItemStore, type ReceivedItem } from "@/lib/item-store";
 
 export type LinkedHints = {
   status: HintSnapshot["status"];
@@ -36,6 +38,22 @@ export function useLinkedHints(client: Client): LinkedHints {
     store.getSnapshot,
     store.getSnapshot,
   );
+  const itemStore: ClientStore<readonly ReceivedItem[]> = getItemStore(client);
+  const items: readonly ReceivedItem[] = useSyncExternalStore(
+    itemStore.subscribe,
+    itemStore.getSnapshot,
+    itemStore.getSnapshot,
+  );
+  const { slot }: { slot: number } = client.players.self;
+  const missing: ReadonlyMap<HintId, readonly string[]> = useMemo(
+    (): ReadonlyMap<HintId, readonly string[]> =>
+      getMissingItems(
+        hints,
+        slot,
+        new Set<string>(items.map(({ item }: ReceivedItem): string => item)),
+      ),
+    [hints, slot, items],
+  );
   const ruleNeeds: HintNeeds = useMemo(
     (): HintNeeds => getRuleNeeds(hints),
     [hints],
@@ -45,8 +63,8 @@ export function useLinkedHints(client: Client): LinkedHints {
     [ruleNeeds, marked],
   );
   const linked: readonly LinkedHint[] = useMemo(
-    (): readonly LinkedHint[] => linkHints(hints, needs),
-    [hints, needs],
+    (): readonly LinkedHint[] => linkHints(hints, needs, missing),
+    [hints, needs, missing],
   );
   return {
     status,

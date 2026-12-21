@@ -1,0 +1,15 @@
+/* The page fades from one color scheme to the other. Browsers ignore clicks
+   until the fade is over, so keep it short. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 350ms;
+}
+
+/* The switch has its own animation, so only its live version is shown. */
+::view-transition-old(color-scheme-switch) {
+  display: none;
+}
+
+::view-transition-new(color-scheme-switch) {
+  animation: none;
+}

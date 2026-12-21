@@ -85,7 +85,7 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
       ),
     [rows, slot, name, alias],
   );
-  const query: Query = useQuery("", context);
+  const query: Query = useQuery("checkFilter", "", context);
   const { applied }: Query = query;
   const shown: CheckRow[] = useMemo(
     (): CheckRow[] => (applied.ok ? rows.filter(applied.test) : []),
@@ -108,6 +108,7 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
           %)
         </Text>
         <QuerySearch
+          kind="checks"
           query={query}
           context={context}
           placeholder="Type a name, or a filter such as isHinted: true"
@@ -162,10 +163,18 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
       </Stack>
       <AskHintModal
         client={client}
-        location={askedLocation}
+        request={
+          askedLocation === null
+            ? null
+            : {
+                source: "items",
+                names: { items: "", locations: askedLocation },
+              }
+        }
         onClose={(): void => setAskedLocation(null)}
       />
       <HintNeedsModal
+        client={client}
         hintId={openedId}
         room={hints}
         self={self}

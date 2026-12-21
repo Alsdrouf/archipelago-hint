@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 
+import { useAddressState } from "@/lib/address";
 import {
   parseQuery,
   type ParsedQuery,
@@ -16,9 +17,14 @@ export type Query = {
   setText: (text: string) => void;
 };
 
-export function useQuery(initial: string, context: QueryContext): Query {
-  const [text, setText] = useState<string>(initial);
-  const [appliedText, setAppliedText] = useState<string>(initial);
+/** The last complete query is kept in the address, under the given name. */
+export function useQuery(
+  name: string,
+  usual: string,
+  context: QueryContext,
+): Query {
+  const [appliedText, setAppliedText] = useAddressState<string>(name, usual);
+  const [text, setText] = useState<string>(appliedText);
   const parsed: ParsedQuery = useMemo(
     (): ParsedQuery => parseQuery(text, context),
     [text, context],

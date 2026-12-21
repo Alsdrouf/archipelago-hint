@@ -20,6 +20,7 @@ import {
   useState,
   type ChangeEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -28,18 +29,24 @@ import {
 import { flushSync } from "react-dom";
 
 import { QueryTags, TAGGED_INPUT_STYLE } from "@/components/query-tags";
+import { SavedFilters } from "@/components/saved-filters";
 import {
   getQuerySuggestions,
+  getReplacements,
+  isReadyForSpace,
   removeFilter,
   type QueryContext,
   type QuerySuggestion,
   type QuerySuggestions,
 } from "@/lib/hint-query";
+import type { FilterKind } from "@/lib/saved-filters";
 import type { Query } from "@/lib/use-query";
 
 export type QueryExample = { label: string; query: string };
 
 type QuerySearchProps = {
+  /** Which saved filters to show. */
+  kind: FilterKind;
   query: Query;
   context: QueryContext;
   placeholder: string;
@@ -50,6 +57,7 @@ type QuerySearchProps = {
 
 /** A search field with filters as tags, suggestions and example queries. */
 export function QuerySearch({
+  kind,
   query: { text: query, error, setText: onChange },
   context,
   placeholder,
@@ -59,14 +67,24 @@ export function QuerySearch({
   const input: RefObject<HTMLInputElement | null> =
     useRef<HTMLInputElement>(null);
   const tags: RefObject<HTMLDivElement | null> = useRef<HTMLDivElement>(null);
+  /** The text right after a space was added for the user, to take it back. */
+  const autoSpaced: RefObject<string | null> = useRef<string | null>(null);
   const [caret, setCaret] = useState<number>(0);
+  /** Where the field was clicked, until the text changes or the caret moves. */
+  const [clickedAt, setClickedAt] = useState<number | null>(null);
   const combobox: ComboboxStore = useCombobox({
     onDropdownClose: (): void => combobox.resetSelectedOption(),
   });
-  const { start, end, options }: QuerySuggestions = useMemo(
+  const replacements: QuerySuggestions | null = useMemo(
+    (): QuerySuggestions | null =>
+      clickedAt === caret ? getReplacements(query, caret, context) : null,
+    [clickedAt, query, caret, context],
+  );
+  const suggestions: QuerySuggestions = useMemo(
     (): QuerySuggestions => getQuerySuggestions(query, caret, context),
     [query, caret, context],
   );
+  const { start, end, options }: QuerySuggestions = replacements ?? suggestions;
   const opened: boolean = combobox.dropdownOpened && options.length > 0;
 
   /** Long queries scroll inside the field, so the tags move along. */
@@ -78,6 +96,42 @@ export function QuerySearch({
   // A query that gets shorter can move without a scroll event.
   useLayoutEffect(alignTags, [query]);
 
+  function replace(next: string, nextCaret: number): void {
+    // The caret can only be placed once the field holds the new text.
+    flushSync((): void => {
+      onChange(next);
+      setCaret(nextCaret);
+      setClickedAt(null);
+    });
+    input.current?.setSelectionRange(nextCaret, nextCaret);
+  }
+
+  /** Adds spaces while typing, so "status:blocked" becomes "status: blocked ". */
+  function type(value: string, position: number): void {
+    const before: string = value.slice(0, position - 1);
+    const typed: string = value.slice(position - 1, position);
+    const after: string = value.slice(position);
+    const isOneCharacter: boolean =
+      position > 0 && query === before + after && typed !== "";
+    const followsAutoSpace: boolean =
+      isOneCharacter && autoSpaced.current === query && before.endsWith(" ");
+    autoSpaced.current = null;
+
+    if (followsAutoSpace && typed === " ") {
+      // The user typed the space that was already added.
+      replace(query, position - 1);
+    } else if (followsAutoSpace && typed === ")") {
+      replace(`${before.slice(0, -1)})${after}`, position - 1);
+    } else if (isOneCharacter && isReadyForSpace(value, position, context)) {
+      const next: string = `${before}${typed} ${after}`;
+      replace(next, position + 1);
+      autoSpaced.current = next;
+    } else {
+      onChange(value);
+      setCaret(position);
+    }
+  }
+
   function complete(insert: string): void {
     const rest: string = query.slice(end);
     const next: string =
@@ -86,14 +140,10 @@ export function QuerySearch({
       rest;
     const nextCaret: number =
       next.length - rest.length + (/^\s/.test(rest) ? 1 : 0);
-    // The caret can only be placed once the field holds the new text.
-    flushSync((): void => {
-      onChange(next);
-      setCaret(nextCaret);
-    });
-    input.current?.setSelectionRange(nextCaret, nextCaret);
+    replace(next, nextCaret);
     combobox.resetSelectedOption();
-    combobox.openDropdown();
+    if (replacements) combobox.closeDropdown();
+    else combobox.openDropdown();
   }
 
   function remove(filterStart: number): void {
@@ -105,8 +155,28 @@ export function QuerySearch({
 
   function handleChange(event: ChangeEvent<HTMLInputElement>): void {
     const { value, selectionStart }: HTMLInputElement = event.currentTarget;
-    onChange(value);
-    setCaret(selectionStart ?? value.length);
+    const position: number = selectionStart ?? value.length;
+    setClickedAt(null);
+    const { nativeEvent }: { nativeEvent: Event } = event;
+    if (nativeEvent instanceof InputEvent && nativeEvent.isComposing) {
+      // Changing the text now would confuse keyboards that compose words.
+      autoSpaced.current = null;
+      onChange(value);
+      setCaret(position);
+    } else {
+      type(value, position);
+    }
+    combobox.resetSelectedOption();
+    combobox.openDropdown();
+  }
+
+  function handleClick(event: MouseEvent<HTMLInputElement>): void {
+    const { selectionStart, selectionEnd }: HTMLInputElement =
+      event.currentTarget;
+    // Selecting text with the mouse is not a click on a filter.
+    const isSelecting: boolean = selectionStart !== selectionEnd;
+    setCaret(selectionStart ?? query.length);
+    setClickedAt(isSelecting ? null : selectionStart);
     combobox.resetSelectedOption();
     combobox.openDropdown();
   }
@@ -118,10 +188,10 @@ export function QuerySearch({
     }
     const first: QuerySuggestion | undefined = options[0];
     if (event.key !== "Tab" || event.shiftKey || !opened || !first) return;
-    // With nothing typed yet, Tab keeps moving to the next control.
+    // Tab only completes what is being typed, and otherwise moves on.
     const highlighted: QuerySuggestion | undefined =
       options[combobox.getSelectedOptionIndex()];
-    if (!highlighted && start === end) return;
+    if (!highlighted && (replacements || start === end)) return;
     event.preventDefault();
     complete((highlighted ?? first).insert);
   }
@@ -155,7 +225,7 @@ export function QuerySearch({
               </Box>
             )}
             styles={{ input: TAGGED_INPUT_STYLE }}
-            onClick={(): void => combobox.openDropdown()}
+            onClick={handleClick}
             onBlur={(): void => combobox.closeDropdown()}
             rightSection={
               query && (
@@ -206,6 +276,19 @@ export function QuerySearch({
             {example.label}
           </Button>
         ))}
+        <SavedFilters
+          kind={kind}
+          query={query}
+          canSave={
+            query.trim() !== "" &&
+            error === null &&
+            !examples.some(
+              (example: QueryExample): boolean =>
+                example.query === query.trim(),
+            )
+          }
+          onPick={onChange}
+        />
         {note && (
           <Text size="xs" c="dimmed">
             {note}

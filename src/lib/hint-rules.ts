@@ -36,6 +36,59 @@ export function hasRules(game: string): boolean {
   return RULES.has(game);
 }
 
+const DECK_STAKE_ITEM: RegExp = /^.+ Deck \w+ Stake$/;
+
+/**
+ * The items a Balatro deck still needs, going by everything the player received,
+ * which includes the decks and stakes that were unlocked from the start. The
+ * received items also show how stakes are unlocked: per deck, for all decks, or
+ * without items.
+ */
+function getLockedBy(
+  location: string,
+  received: ReadonlySet<string>,
+): string[] {
+  const [, deck, stake]: (string | undefined)[] =
+    /^(.+ Deck) Ante \d+ (\w+ Stake)\b/.exec(location) ?? [];
+  if (!deck || !stake) return [];
+
+  const items: string[] = [...received];
+  // Decks aren't items themselves when each of their stakes is one.
+  if (items.some((item: string): boolean => DECK_STAKE_ITEM.test(item))) {
+    return [`${deck} ${stake}`].filter(
+      (item: string): boolean => !received.has(item),
+    );
+  }
+  const usesStakes: boolean = items.some((item: string): boolean =>
+    /^\w+ Stake$/.test(item),
+  );
+  return (usesStakes ? [deck, stake] : [deck]).filter(
+    (item: string): boolean => !received.has(item),
+  );
+}
+
+/**
+ * For each hint in the player's own world, the items they still have to receive.
+ * Servers don't tell what other players received, so theirs are left out.
+ */
+export function getMissingItems(
+  hints: readonly RoomHint[],
+  slot: number,
+  received: ReadonlySet<string>,
+): ReadonlyMap<HintId, readonly string[]> {
+  return new Map<HintId, readonly string[]>(
+    hints
+      .filter(
+        ({ finder }: RoomHint): boolean =>
+          finder.slot === slot && finder.game === "Balatro",
+      )
+      .map((hint: RoomHint): [HintId, readonly string[]] => [
+        hint.id,
+        getLockedBy(hint.location, received),
+      ]),
+  );
+}
+
 /** The links that follow from the rules of the games we know. */
 export function getRuleNeeds(hints: readonly RoomHint[]): HintNeeds {
   const receivedAs = (slot: number, item: string): string =>
