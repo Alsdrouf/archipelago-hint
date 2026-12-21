@@ -62,6 +62,24 @@ docker compose up --build
 
 Open http://localhost:3000. Set `WEB_PORT` to use a different host port.
 
+## Run in production
+
+```bash
+docker compose -f docker-compose.prod.yml up --build --detach --wait
+```
+
+`npm run docker:prod` does the same. Run it again after pulling changes to update.
+The app restarts by itself, is checked for health, and runs without write access or
+extra privileges. It has no login of its own: anyone who can open the page can use it.
+
+By default only the server itself can open it, at http://localhost:3000, so put a
+reverse proxy with HTTPS in front. These can be set in a `.env` file:
+
+| Setting    | Default     | Use                                                   |
+| ---------- | ----------- | ----------------------------------------------------- |
+| `WEB_PORT` | `3000`      | Port on the server                                    |
+| `WEB_BIND` | `127.0.0.1` | Set to `0.0.0.0` to allow access from other computers |
+
 ## Develop with hot reload
 
 ```bash
