@@ -68,6 +68,44 @@ export function linkHints(
   });
 }
 
+/** The unfound hints that wait for this one, directly or further on. */
+export function getUnlocked(
+  hint: LinkedHint,
+  hints: readonly LinkedHint[],
+): LinkedHint[] {
+  const waiting: LinkedHint[] = hints.filter(
+    (other: LinkedHint): boolean => !other.found,
+  );
+  const ids: Set<HintId> = reachable(hint.id, (id: HintId): HintId[] =>
+    waiting
+      .filter(({ needs }: LinkedHint): boolean =>
+        needs.some((need: RoomHint): boolean => need.id === id),
+      )
+      .map((other: LinkedHint): HintId => other.id),
+  );
+  ids.delete(hint.id);
+  return waiting.filter(({ id }: LinkedHint): boolean => ids.has(id));
+}
+
+/** What this hint waits for, directly or further on, and its own found needs. */
+export function getNeeded(
+  hint: LinkedHint,
+  hints: readonly LinkedHint[],
+): LinkedHint[] {
+  const byId: Map<HintId, LinkedHint> = new Map<HintId, LinkedHint>(
+    hints.map((other: LinkedHint): [HintId, LinkedHint] => [other.id, other]),
+  );
+  const ids: Set<HintId> = reachable(hint.id, (id: HintId): HintId[] => {
+    const current: LinkedHint | undefined = byId.get(id);
+    if (!current || current.found) return [];
+    return current.needs
+      .filter((need: RoomHint): boolean => id === hint.id || !need.found)
+      .map((need: RoomHint): HintId => need.id);
+  });
+  ids.delete(hint.id);
+  return hints.filter(({ id }: LinkedHint): boolean => ids.has(id));
+}
+
 /**
  * The hints that could block this one. Whoever has to reach the location needs
  * the items, so only items going to them count. Links that would make two
@@ -92,6 +130,25 @@ export function getCandidates(
   return inWorld.filter((other: RoomHint): boolean => !waiting.has(other.id));
 }
 
+/** Why one hint can't be set as needed by another, or null when it can. */
+export function getLinkProblem(
+  from: RoomHint,
+  to: RoomHint,
+  hints: readonly RoomHint[],
+  needs: HintNeeds,
+): string | null {
+  if (from.id === to.id) return "A hint can't need itself.";
+  if (to.found) return `${to.item} is already found, so it needs nothing.`;
+  if (needs[to.id]?.includes(from.id)) return "These are already linked.";
+  if (!isFor(from, to.finder.slot)) {
+    return `${from.item} goes to ${from.receiver.name}, but ${to.finder.name} has to reach ${to.location}. Only items going to ${to.finder.name} can unlock it.`;
+  }
+  const isCandidate: boolean = getCandidates(to, hints, needs).some(
+    (other: RoomHint): boolean => other.id === from.id,
+  );
+  return isCandidate ? null : "Then they would both wait for each other.";
+}
+
 /**
  * Known links. In games whose rules we don't know, unfound progression items
  * that might also be needed are added as possible links.
@@ -104,22 +161,22 @@ export function getLinks(
     const marked: Set<HintId> = new Set<HintId>(
       hint.needs.map((need: RoomHint): HintId => need.id),
     );
-    const links: HintLink[] = [...marked].map(
-      (id: HintId): HintLink => ({ from: id, to: hint.id, possible: false }),
-    );
+    const links: HintLink[] = [...marked].map((id: HintId): HintLink => ({
+      from: id,
+      to: hint.id,
+      possible: false,
+    }));
     if (hint.found || hasRules(hint.finder.game)) return links;
     const possible: HintLink[] = getCandidates(hint, hints, needs)
       .filter(
         (other: RoomHint): boolean =>
           !other.found && other.kind === "progression" && !marked.has(other.id),
       )
-      .map(
-        (other: RoomHint): HintLink => ({
-          from: other.id,
-          to: hint.id,
-          possible: true,
-        }),
-      );
+      .map((other: RoomHint): HintLink => ({
+        from: other.id,
+        to: hint.id,
+        possible: true,
+      }));
     return [...links, ...possible];
   });
 }

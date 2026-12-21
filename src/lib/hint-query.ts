@@ -1,13 +1,23 @@
+import type { CheckState } from "@/lib/check-store";
 import type { HintState, LinkedHint } from "@/lib/hint-links";
 import type { HintPlayer, RoomHint } from "@/lib/hint-store";
 import type { ItemKind } from "@/lib/server-feed";
 
 /**
- * The search language for hints, for example:
+ * The search language for hints and checks, for example:
  * (status: open and inTheWorldOf: me) or (status: blocked and itemFor: me)
  */
 
-type Test = (hint: LinkedHint) => boolean;
+/** What can be searched: a hint, or a check with its hint if there is one. */
+export type QuerySubject = {
+  state: HintState | CheckState;
+  done: boolean;
+  location: string;
+  hint: LinkedHint | undefined;
+};
+
+type Test = (subject: QuerySubject) => boolean;
+type HintTest = (hint: LinkedHint) => boolean;
 
 type Token = {
   type: "word" | "quoted" | "(" | ")" | ":";
@@ -24,6 +34,14 @@ type Field = {
   /** Returns null when the value can never be right. */
   test: (value: Value, context: QueryContext) => Test | null;
   values: (context: QueryContext) => QueryOption[];
+  /** What a value stands for, if it has a colour of its own. */
+  describe?: (value: Value, context: QueryContext) => FilterSubject;
+};
+
+/** The filters of a table, and the texts that plain words are looked for in. */
+export type QueryLanguage = {
+  fields: readonly Field[];
+  texts: (subject: QuerySubject) => readonly (string | undefined)[];
 };
 
 type Value = { text: string; quoted: boolean };
@@ -42,16 +60,20 @@ export type QueryPart =
 
 /** What a filter's value stands for, which decides its colour. */
 export type FilterSubject =
-  | { type: "status"; state: HintState }
+  | { type: "status"; state: HintState | CheckState }
   | { type: "kind"; kind: ItemKind }
   | { type: "player"; slot: number }
   | { type: "other" };
 
 type QueryOption = { value: string; description?: string };
 
+/** The connected player. The alias is the same as the name if none is set. */
+export type QuerySelf = { slot: number; name: string; alias: string };
+
 /** What the room contains, to understand names and to suggest them. */
 export type QueryContext = {
-  selfSlot: number;
+  language: QueryLanguage;
+  self: QuerySelf;
   players: readonly HintPlayer[];
   games: readonly string[];
   items: readonly string[];
@@ -59,8 +81,7 @@ export type QueryContext = {
 };
 
 export type ParsedQuery =
-  | { ok: true; test: Test }
-  | { ok: false; message: string };
+  { ok: true; test: Test } | { ok: false; message: string };
 
 export type QuerySuggestion = {
   /** The text to put in place of what is being typed. */
@@ -79,11 +100,23 @@ export type QuerySuggestions = {
 const MAX_SUGGESTIONS: number = 50;
 const OPERATORS: readonly string[] = ["and", "or", "not"];
 
-const STATUSES: readonly { value: HintState | "any"; description: string }[] = [
+type StatusOption<State extends string> = {
+  value: State | "any";
+  description: string;
+};
+
+const HINT_STATUSES: readonly StatusOption<HintState>[] = [
   { value: "open", description: "Can be done now" },
   { value: "blocked", description: "Needs another hint first" },
   { value: "found", description: "Already done" },
   { value: "any", description: "Found hints too" },
+];
+
+const CHECK_STATUSES: readonly StatusOption<CheckState>[] = [
+  { value: "left", description: "Not done, and no hint says it is blocked" },
+  { value: "blocked", description: "Needs another hint first" },
+  { value: "done", description: "Already checked" },
+  { value: "any", description: "Done checks too" },
 ];
 
 const KINDS: readonly { value: ItemKind }[] = [
@@ -111,14 +144,25 @@ function pickValue<T extends string>(
   )?.value;
 }
 
+/** "me" is short for the connected player's own name. */
+function isSelf({ text, quoted }: Value, { self }: QueryContext): boolean {
+  return (
+    (!quoted && equals(text, "me")) ||
+    equals(text, self.name) ||
+    equals(text, self.alias)
+  );
+}
+
 /** Matches a player by "me", their full name, or else part of their name. */
 function playerTest(
-  { text, quoted }: Value,
-  { players, selfSlot }: QueryContext,
+  value: Value,
+  context: QueryContext,
 ): (player: HintPlayer) => boolean {
-  if (!quoted && equals(text, "me")) {
+  const { text }: Value = value;
+  const { players, self }: QueryContext = context;
+  if (isSelf(value, context)) {
     return (player: HintPlayer): boolean =>
-      player.slot === selfSlot || player.members.includes(selfSlot);
+      player.slot === self.slot || player.members.includes(self.slot);
   }
   const isExact: boolean = players.some((player: HintPlayer): boolean =>
     equals(player.name, text),
@@ -127,133 +171,267 @@ function playerTest(
     isExact ? equals(player.name, text) : includes(player.name, text);
 }
 
-function playerValues({ players, selfSlot }: QueryContext): QueryOption[] {
+function playerValues({ players, self }: QueryContext): QueryOption[] {
+  const ownNames: string[] = [...new Set<string>([self.name, self.alias])];
   return [
     { value: "me", description: "You" },
+    ...ownNames
+      .filter((name: string): boolean => !equals(name, "me"))
+      .map((name: string): QueryOption => ({
+        value: name,
+        description: "You, same as me",
+      })),
     ...players
-      .filter((player: HintPlayer): boolean => player.slot !== selfSlot)
-      .map(
-        (player: HintPlayer): QueryOption => ({
-          value: player.name,
-          description: player.game,
-        }),
-      ),
+      .filter((player: HintPlayer): boolean => player.slot !== self.slot)
+      .map((player: HintPlayer): QueryOption => ({
+        value: player.name,
+        description: player.game,
+      })),
   ];
 }
 
 const toOption = (value: string): QueryOption => ({ value });
 
-const FIELDS: readonly Field[] = [
-  {
-    name: "status",
-    description: "Open, blocked or found",
-    test: (value: Value): Test | null => {
-      const status: HintState | "any" | undefined = pickValue(STATUSES, value);
-      if (!status) return null;
-      return (hint: LinkedHint): boolean =>
-        status === "any" || hint.state === status;
-    },
-    values: (): QueryOption[] => [...STATUSES],
-  },
-  {
-    name: "itemFor",
-    description: "Who receives the item",
-    test: (value: Value, context: QueryContext): Test => {
-      const matches: (player: HintPlayer) => boolean = playerTest(
-        value,
-        context,
-      );
-      return (hint: LinkedHint): boolean => matches(hint.receiver);
-    },
-    values: playerValues,
-  },
-  {
-    name: "inTheWorldOf",
-    description: "Who has to find it",
-    test: (value: Value, context: QueryContext): Test => {
-      const matches: (player: HintPlayer) => boolean = playerTest(
-        value,
-        context,
-      );
-      return (hint: LinkedHint): boolean => matches(hint.finder);
-    },
-    values: playerValues,
-  },
-  {
-    name: "priority",
-    description: "Who starred it",
-    test: (value: Value, context: QueryContext): Test => {
-      if (!value.quoted && equals(value.text, "any")) {
-        return (hint: LinkedHint): boolean => hint.wantedBy.length > 0;
-      }
-      if (!value.quoted && equals(value.text, "none")) {
-        return (hint: LinkedHint): boolean => hint.wantedBy.length === 0;
-      }
-      const matches: (player: HintPlayer) => boolean = playerTest(
-        value,
-        context,
-      );
-      return (hint: LinkedHint): boolean => hint.wantedBy.some(matches);
-    },
-    values: (context: QueryContext): QueryOption[] => [
-      { value: "any", description: "Starred by someone" },
-      { value: "none", description: "Not starred" },
-      ...playerValues(context),
-    ],
-  },
-  {
-    name: "item",
-    description: "Item name",
-    test:
-      ({ text }: Value): Test =>
-      (hint: LinkedHint): boolean =>
-        includes(hint.item, text),
-    values: ({ items }: QueryContext): QueryOption[] => items.map(toOption),
-  },
-  {
-    name: "location",
-    description: "Location or entrance name",
-    test:
-      ({ text }: Value): Test =>
-      (hint: LinkedHint): boolean =>
-        includes(hint.location, text) || includes(hint.entrance, text),
-    values: ({ locations }: QueryContext): QueryOption[] =>
-      locations.map(toOption),
-  },
-  {
-    name: "type",
-    description: "Progression, useful, filler or trap",
-    test: (value: Value): Test | null => {
-      const kind: ItemKind | undefined = pickValue(KINDS, value);
-      return kind
-        ? (hint: LinkedHint): boolean => hint.kind === kind
-        : null;
-    },
-    values: (): QueryOption[] => [...KINDS],
-  },
-  {
-    name: "game",
-    description: "Game of the receiver or the finder",
-    test:
-      ({ text }: Value): Test =>
-      (hint: LinkedHint): boolean =>
-        includes(hint.receiver.game, text) || includes(hint.finder.game, text),
-    values: ({ games }: QueryContext): QueryOption[] => games.map(toOption),
-  },
-];
+/** For filters about the hint. Checks without a hint never match. */
+const onHint =
+  (test: HintTest): Test =>
+  ({ hint }: QuerySubject): boolean =>
+    hint !== undefined && test(hint);
 
-function findField(name: string): Field | undefined {
-  return FIELDS.find((field: Field): boolean => equals(field.name, name));
+function describePlayer(value: Value, context: QueryContext): FilterSubject {
+  const slot: number | undefined = isSelf(value, context)
+    ? context.self.slot
+    : context.players.find((player: HintPlayer): boolean =>
+        equals(player.name, value.text),
+      )?.slot;
+  return slot === undefined ? { type: "other" } : { type: "player", slot };
+}
+
+function statusField<State extends HintState | CheckState>(
+  description: string,
+  statuses: readonly StatusOption<State>[],
+): Field {
+  return {
+    name: "status",
+    description,
+    test: (value: Value): Test | null => {
+      const status: State | "any" | undefined = pickValue(statuses, value);
+      if (!status) return null;
+      return ({ state }: QuerySubject): boolean =>
+        status === "any" || state === status;
+    },
+    values: (): QueryOption[] => [...statuses],
+    describe: (value: Value): FilterSubject => {
+      const state: State | "any" | undefined = pickValue(statuses, value);
+      return state && state !== "any"
+        ? { type: "status", state }
+        : { type: "other" };
+    },
+  };
+}
+
+function booleanField(
+  name: string,
+  description: string,
+  descriptions: { true: string; false: string },
+  test: Test,
+): Field {
+  const options: readonly { value: "true" | "false"; description: string }[] = [
+    { value: "true", description: descriptions.true },
+    { value: "false", description: descriptions.false },
+  ];
+  return {
+    name,
+    description,
+    test: (value: Value): Test | null => {
+      const wanted: "true" | "false" | undefined = pickValue(options, value);
+      if (!wanted) return null;
+      return (subject: QuerySubject): boolean =>
+        test(subject) === (wanted === "true");
+    },
+    values: (): QueryOption[] => [...options],
+  };
+}
+
+function playerField(
+  name: string,
+  description: string,
+  getPlayer: (hint: LinkedHint) => HintPlayer,
+): Field {
+  return {
+    name,
+    description,
+    test: (value: Value, context: QueryContext): Test => {
+      const matches: (player: HintPlayer) => boolean = playerTest(
+        value,
+        context,
+      );
+      return onHint((hint: LinkedHint): boolean => matches(getPlayer(hint)));
+    },
+    values: playerValues,
+    describe: describePlayer,
+  };
+}
+
+const IS_BLOCKING: Field = booleanField(
+  "isBlocking",
+  "Whether other hints wait for it",
+  { true: "Other hints wait for it", false: "Nothing waits for it" },
+  onHint(({ unlocks }: LinkedHint): boolean => unlocks > 0),
+);
+
+const IS_HINTED: Field = booleanField(
+  "isHinted",
+  "Whether a hint tells what is there",
+  { true: "The item is known", false: "No hint for it yet" },
+  ({ hint }: QuerySubject): boolean => hint !== undefined,
+);
+
+const ITEM_FOR: Field = playerField(
+  "itemFor",
+  "Who receives the item",
+  ({ receiver }: LinkedHint): HintPlayer => receiver,
+);
+
+const IN_THE_WORLD_OF: Field = playerField(
+  "inTheWorldOf",
+  "Who has to find it",
+  ({ finder }: LinkedHint): HintPlayer => finder,
+);
+
+const PRIORITY: Field = {
+  name: "priority",
+  description: "Who starred it",
+  test: (value: Value, context: QueryContext): Test => {
+    const isStarred: Test = onHint(
+      ({ wantedBy }: LinkedHint): boolean => wantedBy.length > 0,
+    );
+    if (!value.quoted && equals(value.text, "any")) return isStarred;
+    if (!value.quoted && equals(value.text, "none")) {
+      return (subject: QuerySubject): boolean => !isStarred(subject);
+    }
+    const matches: (player: HintPlayer) => boolean = playerTest(value, context);
+    return onHint(({ wantedBy }: LinkedHint): boolean =>
+      wantedBy.some(matches),
+    );
+  },
+  values: (context: QueryContext): QueryOption[] => [
+    { value: "any", description: "Starred by someone" },
+    { value: "none", description: "Not starred" },
+    ...playerValues(context),
+  ],
+  describe: describePlayer,
+};
+
+const ITEM: Field = {
+  name: "item",
+  description: "Item name",
+  test: ({ text }: Value): Test =>
+    onHint(({ item }: LinkedHint): boolean => includes(item, text)),
+  values: ({ items }: QueryContext): QueryOption[] => items.map(toOption),
+};
+
+const LOCATION: Field = {
+  name: "location",
+  description: "Location or entrance name",
+  test:
+    ({ text }: Value): Test =>
+    ({ location, hint }: QuerySubject): boolean =>
+      includes(location, text) || includes(hint?.entrance ?? "", text),
+  values: ({ locations }: QueryContext): QueryOption[] =>
+    locations.map(toOption),
+};
+
+const TYPE: Field = {
+  name: "type",
+  description: "Progression, useful, filler or trap",
+  test: (value: Value): Test | null => {
+    const kind: ItemKind | undefined = pickValue(KINDS, value);
+    return kind
+      ? onHint((hint: LinkedHint): boolean => hint.kind === kind)
+      : null;
+  },
+  values: (): QueryOption[] => [...KINDS],
+  describe: (value: Value): FilterSubject => {
+    const kind: ItemKind | undefined = pickValue(KINDS, value);
+    return kind ? { type: "kind", kind } : { type: "other" };
+  },
+};
+
+const GAME: Field = {
+  name: "game",
+  description: "Game of the receiver or the finder",
+  test: ({ text }: Value): Test =>
+    onHint(
+      ({ receiver, finder }: LinkedHint): boolean =>
+        includes(receiver.game, text) || includes(finder.game, text),
+    ),
+  values: ({ games }: QueryContext): QueryOption[] => games.map(toOption),
+};
+
+export const HINT_LANGUAGE: QueryLanguage = {
+  fields: [
+    statusField("Open, blocked or found", HINT_STATUSES),
+    IS_BLOCKING,
+    ITEM_FOR,
+    IN_THE_WORLD_OF,
+    PRIORITY,
+    ITEM,
+    LOCATION,
+    TYPE,
+    GAME,
+  ],
+  texts: ({ location, hint }: QuerySubject): (string | undefined)[] => [
+    location,
+    hint?.item,
+    hint?.entrance,
+    hint?.receiver.name,
+    hint?.receiver.game,
+    hint?.finder.name,
+    hint?.finder.game,
+  ],
+};
+
+/** Checks are all in the connected player's world, so that isn't searched. */
+export const CHECK_LANGUAGE: QueryLanguage = {
+  fields: [
+    statusField("Left, blocked or done", CHECK_STATUSES),
+    IS_HINTED,
+    IS_BLOCKING,
+    ITEM_FOR,
+    PRIORITY,
+    ITEM,
+    LOCATION,
+    TYPE,
+  ],
+  texts: ({ location, hint }: QuerySubject): (string | undefined)[] => [
+    location,
+    hint?.item,
+    hint?.entrance,
+    hint?.receiver.name,
+  ],
+};
+
+function findField(
+  name: string,
+  { language }: QueryContext,
+): Field | undefined {
+  return language.fields.find((field: Field): boolean =>
+    equals(field.name, name),
+  );
 }
 
 export function createQueryContext(
   hints: readonly RoomHint[],
-  selfSlot: number,
+  self: QuerySelf,
+  language: QueryLanguage = HINT_LANGUAGE,
+  /** Locations to suggest on top of the hinted ones. */
+  allLocations: readonly string[] = [],
 ): QueryContext {
   const players: Map<number, HintPlayer> = new Map<number, HintPlayer>();
   const games: Set<string> = new Set<string>();
   const items: Set<string> = new Set<string>();
-  const locations: Set<string> = new Set<string>();
+  const locations: Set<string> = new Set<string>(allLocations);
   for (const hint of hints) {
     for (const player of [hint.receiver, hint.finder, ...hint.wantedBy]) {
       players.set(player.slot, player);
@@ -265,7 +443,8 @@ export function createQueryContext(
   const sorted = (names: Iterable<string>): string[] =>
     [...names].sort((a: string, b: string): number => a.localeCompare(b));
   return {
-    selfSlot,
+    language,
+    self,
     players: [...players.values()].sort(
       (a: HintPlayer, b: HintPlayer): number => a.name.localeCompare(b.name),
     ),
@@ -294,33 +473,6 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
-function describeValue(
-  field: Field,
-  value: Value,
-  { players, selfSlot }: QueryContext,
-): FilterSubject {
-  if (field.name === "status") {
-    const state: HintState | "any" | undefined = pickValue(STATUSES, value);
-    return state && state !== "any"
-      ? { type: "status", state }
-      : { type: "other" };
-  }
-  if (field.name === "type") {
-    const kind: ItemKind | undefined = pickValue(KINDS, value);
-    return kind ? { type: "kind", kind } : { type: "other" };
-  }
-  if (field.values !== playerValues && field.name !== "priority") {
-    return { type: "other" };
-  }
-  const slot: number | undefined =
-    !value.quoted && equals(value.text, "me")
-      ? selfSlot
-      : players.find((player: HintPlayer): boolean =>
-          equals(player.name, value.text),
-        )?.slot;
-  return slot === undefined ? { type: "other" } : { type: "player", slot };
-}
-
 /** Splits the query into parts, to show finished filters as tags. */
 export function getQueryParts(
   text: string,
@@ -330,7 +482,8 @@ export function getQueryParts(
   const parts: QueryPart[] = [];
   let done: number = 0;
   const add = (part: QueryPart, start: number, end: number): void => {
-    if (start > done) parts.push({ type: "text", text: text.slice(done, start) });
+    if (start > done)
+      parts.push({ type: "text", text: text.slice(done, start) });
     parts.push(part);
     done = end;
   };
@@ -345,7 +498,7 @@ export function getQueryParts(
       }
       continue;
     }
-    const field: Field | undefined = findField(token.text);
+    const field: Field | undefined = findField(token.text, context);
     if (!field) {
       add({ type: "mistake", text: token.text }, token.start, token.end);
       continue;
@@ -362,13 +515,17 @@ export function getQueryParts(
           start: token.start,
           name: text.slice(token.start, typed.start),
           value: text.slice(typed.start, typed.end),
-          about: describeValue(field, value, context),
+          about: field.describe?.(value, context) ?? { type: "other" },
         },
         token.start,
         typed.end,
       );
     } else {
-      add({ type: "mistake", text: text.slice(typed.start, typed.end) }, typed.start, typed.end);
+      add(
+        { type: "mistake", text: text.slice(typed.start, typed.end) },
+        typed.start,
+        typed.end,
+      );
     }
     index += 2;
   }
@@ -455,8 +612,8 @@ export function parseQuery(text: string, context: QueryContext): ParsedQuery {
       position += 1;
       tests.push(parseAnd());
     }
-    return (hint: LinkedHint): boolean =>
-      tests.some((test: Test): boolean => test(hint));
+    return (subject: QuerySubject): boolean =>
+      tests.some((test: Test): boolean => test(subject));
   }
 
   function parseAnd(): Test {
@@ -466,15 +623,15 @@ export function parseQuery(text: string, context: QueryContext): ParsedQuery {
       if (isOperator(peek(), "and")) position += 1;
       tests.push(parseNot());
     }
-    return (hint: LinkedHint): boolean =>
-      tests.every((test: Test): boolean => test(hint));
+    return (subject: QuerySubject): boolean =>
+      tests.every((test: Test): boolean => test(subject));
   }
 
   function parseNot(): Test {
     if (!isOperator(peek(), "not")) return parseTerm();
     position += 1;
     const test: Test = parseNot();
-    return (hint: LinkedHint): boolean => !test(hint);
+    return (subject: QuerySubject): boolean => !test(subject);
   }
 
   function parseTerm(): Test {
@@ -502,20 +659,16 @@ export function parseQuery(text: string, context: QueryContext): ParsedQuery {
       position += 1;
       return parseField(token);
     }
-    return (hint: LinkedHint): boolean =>
-      [
-        hint.item,
-        hint.location,
-        hint.entrance,
-        hint.receiver.name,
-        hint.receiver.game,
-        hint.finder.name,
-        hint.finder.game,
-      ].some((part: string): boolean => includes(part, token.text));
+    return (subject: QuerySubject): boolean =>
+      context.language
+        .texts(subject)
+        .some((part: string | undefined): boolean =>
+          includes(part ?? "", token.text),
+        );
   }
 
   function parseField(name: Token): Test {
-    const field: Field | undefined = findField(name.text);
+    const field: Field | undefined = findField(name.text, context);
     if (!field) {
       throw new QueryError(
         `There is no "${name.text}" filter. Put text containing ":" in quotes.`,
@@ -549,7 +702,7 @@ export function parseQuery(text: string, context: QueryContext): ParsedQuery {
       // Done hints would bury the rest, so they only show when asked for.
       test: hasStatus
         ? test
-        : (hint: LinkedHint): boolean => !hint.found && test(hint),
+        : (subject: QuerySubject): boolean => !subject.done && test(subject),
     };
   } catch (error) {
     if (error instanceof QueryError) {
@@ -593,7 +746,10 @@ export function getQuerySuggestions(
   const beforePrevious: Token | undefined = before.at(-2);
 
   if (previous?.type === ":") {
-    const field: Field | undefined = findField(beforePrevious?.text ?? "");
+    const field: Field | undefined = findField(
+      beforePrevious?.text ?? "",
+      context,
+    );
     const space: string = /\s$/.test(text.slice(0, range.start)) ? "" : " ";
     return {
       ...range,
@@ -606,13 +762,11 @@ export function getQuerySuggestions(
             Number(a.value.toLowerCase().startsWith(typed.toLowerCase())),
         )
         .slice(0, MAX_SUGGESTIONS)
-        .map(
-          ({ value, description }: QueryOption): QuerySuggestion => ({
-            insert: `${space}${quoteIfNeeded(value)} `,
-            label: value,
-            description,
-          }),
-        ),
+        .map(({ value, description }: QueryOption): QuerySuggestion => ({
+          insert: `${space}${quoteIfNeeded(value)} `,
+          label: value,
+          description,
+        })),
     };
   }
   if (current?.type === "quoted") return { ...range, options: [] };
@@ -626,8 +780,9 @@ export function getQuerySuggestions(
       total + (type === "(" ? 1 : type === ")" ? -1 : 0),
     0,
   );
-  const gap: string = previous?.type === ")" && range.start === previous.end ? " " : "";
-  const fields: QuerySuggestion[] = FIELDS.map(
+  const gap: string =
+    previous?.type === ")" && range.start === previous.end ? " " : "";
+  const fields: QuerySuggestion[] = context.language.fields.map(
     ({ name, description }: Field): QuerySuggestion => ({
       insert: `${name}: `,
       label: `${name}:`,
@@ -663,7 +818,11 @@ export function getQuerySuggestions(
   };
 }
 
-const STATE_ORDER: Record<HintState, number> = { open: 0, blocked: 1, found: 2 };
+const STATE_ORDER: Record<HintState, number> = {
+  open: 0,
+  blocked: 1,
+  found: 2,
+};
 
 /** The matching hints, with priorities and then what can be done now first. */
 export function searchHints(
@@ -672,7 +831,14 @@ export function searchHints(
 ): LinkedHint[] {
   if (!query.ok) return [];
   return hints
-    .filter(query.test)
+    .filter((hint: LinkedHint): boolean =>
+      query.test({
+        state: hint.state,
+        done: hint.found,
+        location: hint.location,
+        hint,
+      }),
+    )
     .sort(
       (a: LinkedHint, b: LinkedHint): number =>
         b.wantedBy.length - a.wantedBy.length ||

@@ -6,8 +6,8 @@ import type { Client } from "archipelago.js";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { ConnectForm } from "@/components/connect-form";
-import { HintsPanel } from "@/components/hints-panel";
 import { RoomSummary } from "@/components/room-summary";
+import { RoomTabs } from "@/components/room-tabs";
 import { ServerFeedPanel } from "@/components/server-feed-panel";
 import {
   connect,
@@ -95,7 +95,7 @@ export function ConnectionPanel(): ReactElement {
               <ServerFeedPanel client={session.client} feed={session.feed} />
             </Grid.Col>
             <Grid.Col span={12}>
-              <HintsPanel client={session.client} />
+              <RoomTabs client={session.client} />
             </Grid.Col>
           </Grid>
         ) : (

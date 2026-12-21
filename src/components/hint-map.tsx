@@ -1,110 +1,23 @@
 "use client";
 
-import "@xyflow/react/dist/style.css";
+import { Group, Stack, Switch, Text } from "@mantine/core";
+import { useMemo, useState, type ChangeEvent, type ReactElement } from "react";
 
-import {
-  Graph,
-  layout,
-  type GraphLabel,
-  type NodeLabel,
-  type Point,
-} from "@dagrejs/dagre";
-import {
-  Box,
-  Group,
-  Paper,
-  Stack,
-  Switch,
-  Text,
-} from "@mantine/core";
-import {
-  Background,
-  Controls,
-  Handle,
-  MarkerType,
-  Position,
-  ReactFlow,
-  type Edge,
-  type Node,
-  type NodeProps,
-} from "@xyflow/react";
-import {
-  useMemo,
-  useState,
-  type ChangeEvent,
-  type MouseEvent,
-  type ReactElement,
-} from "react";
-
-import { ColoredPart } from "@/components/colored-part";
-import { HintStateBadge } from "@/components/hint-state-badge";
+import { HintFlow, type AddedCard } from "@/components/hint-flow";
 import { getLinks, type HintLink, type LinkedHint } from "@/lib/hint-links";
-import type {
-  HintId,
-  HintNeeds,
-  HintPlayer,
-  RoomHint,
-} from "@/lib/hint-store";
-import { playerPart } from "@/lib/server-feed";
+import type { HintId, HintNeeds, RoomHint } from "@/lib/hint-store";
+import { placeCards } from "@/lib/map-arrange";
+import {
+  loadMapLayout,
+  saveMapLayout,
+  type MapLayout,
+  type Place,
+} from "@/lib/map-layout";
 
-const NODE_WIDTH: number = 250;
-const NODE_HEIGHT: number = 92;
-const NODE_GAP: number = 24;
-/** Hints without links are laid out in rows of this many. */
-const GRID_COLUMNS: number = 4;
 /** A longer map opens on its top part, so that the cards stay readable. */
 const OPENING_HEIGHT: number = 600;
 /** Past this, possible links only make a tangle. */
 const MAX_POSSIBLE_LINKS: number = 120;
-
-type HintNodeData = { hint: LinkedHint; self: { slot: number } };
-type HintNode = Node<HintNodeData, "hint">;
-
-function HintCard({ data }: NodeProps<HintNode>): ReactElement {
-  const { hint, self }: HintNodeData = data;
-  return (
-    <Paper
-      withBorder
-      px="sm"
-      py={6}
-      w={NODE_WIDTH}
-      h={NODE_HEIGHT}
-      opacity={hint.found ? 0.6 : 1}
-      style={{
-        borderColor:
-          hint.state === "blocked" ? "var(--mantine-color-red-text)" : undefined,
-      }}
-    >
-      <Handle type="target" position={Position.Left} isConnectable={false} />
-      <Group justify="space-between" wrap="nowrap" gap="xs">
-        <Text size="sm" truncate title={hint.item}>
-          <ColoredPart kind={hint.kind} text={hint.item} />
-        </Text>
-        <HintStateBadge state={hint.state} />
-      </Group>
-      <Text size="xs" truncate>
-        for <ColoredPart {...playerPart(hint.receiver, self, hint.receiver.name)} />
-        {hint.wantedBy.length > 0 && (
-          <Text span inherit c="yellow">
-            {" "}
-            ★ {hint.wantedBy.map((player: HintPlayer): string => player.name).join(", ")}
-          </Text>
-        )}
-      </Text>
-      <Text size="xs" truncate title={hint.location}>
-        <ColoredPart kind="location" text={hint.location} />
-      </Text>
-      <Text size="xs" truncate>
-        in{" "}
-        <ColoredPart {...playerPart(hint.finder, self, hint.finder.name)} />
-        &apos;s world
-      </Text>
-      <Handle type="source" position={Position.Right} isConnectable={false} />
-    </Paper>
-  );
-}
-
-const NODE_TYPES: { hint: typeof HintCard } = { hint: HintCard };
 
 /** Collects the unfound hints reached by following `next` from the given ones. */
 function follow(
@@ -150,162 +63,63 @@ function withChains(
   );
 }
 
-/**
- * How wanted each hint is, counting the hints it leads to: what blocks a
- * priority matters as much as the priority itself.
- */
-function getUrgency(
-  hints: readonly LinkedHint[],
-  links: readonly HintLink[],
-): Map<HintId, number> {
-  const urgency: Map<HintId, number> = new Map<HintId, number>();
-  const raise = (id: HintId, value: number): void => {
-    if ((urgency.get(id) ?? 0) >= value) return;
-    urgency.set(id, value);
-    for (const link of links) {
-      if (link.to === id && !link.possible) raise(link.from, value);
-    }
-  };
-  for (const hint of hints) raise(hint.id, hint.wantedBy.length);
-  return urgency;
-}
-
-/** Splits the hints into groups that no link connects. */
-function getGroups(
-  hints: readonly LinkedHint[],
-  links: readonly HintLink[],
-): HintId[][] {
-  const neighbours: Map<HintId, HintId[]> = new Map<HintId, HintId[]>(
-    hints.map((hint: LinkedHint): [HintId, HintId[]] => [hint.id, []]),
-  );
-  for (const { from, to } of links) {
-    neighbours.get(from)?.push(to);
-    neighbours.get(to)?.push(from);
-  }
-  const seen: Set<HintId> = new Set<HintId>();
-  const groups: HintId[][] = [];
-  for (const { id } of hints) {
-    const group: HintId[] = [];
-    const queue: HintId[] = [id];
-    for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-      if (seen.has(next)) continue;
-      seen.add(next);
-      group.push(next);
-      queue.push(...(neighbours.get(next) ?? []));
-    }
-    if (group.length > 0) groups.push(group);
-  }
-  return groups;
-}
-
-/** Places linked hints from left to right, with priorities at the top. */
-function arrange(
-  hints: readonly LinkedHint[],
-  links: readonly HintLink[],
-): Map<HintId, Point> {
-  const urgency: Map<HintId, number> = getUrgency(hints, links);
-  const urgencyOf = (id: HintId): number => urgency.get(id) ?? 0;
-  const mostUrgent = (ids: readonly HintId[]): number =>
-    Math.max(...ids.map(urgencyOf));
-  const groups: HintId[][] = getGroups(hints, links).sort(
-    (a: HintId[], b: HintId[]): number =>
-      mostUrgent(b) - mostUrgent(a) ||
-      Number(b.length > 1) - Number(a.length > 1),
-  );
-
-  const positions: Map<HintId, Point> = new Map<HintId, Point>();
-  let top: number = 0;
-  let gridColumn: number = 0;
-  for (const group of groups) {
-    const [first] = group;
-    if (first !== undefined && group.length === 1) {
-      if (gridColumn === GRID_COLUMNS) {
-        gridColumn = 0;
-        top += NODE_HEIGHT + NODE_GAP;
-      }
-      positions.set(first, {
-        x: NODE_WIDTH / 2 + gridColumn * (NODE_WIDTH + NODE_GAP),
-        y: top,
-      });
-      gridColumn += 1;
-      continue;
-    }
-    if (gridColumn > 0) {
-      gridColumn = 0;
-      top += NODE_HEIGHT + NODE_GAP;
-    }
-    const ids: Set<HintId> = new Set<HintId>(group);
-    const graph: Graph<GraphLabel, NodeLabel, object> = new Graph<
-      GraphLabel,
-      NodeLabel,
-      object
-    >();
-    graph.setGraph({ rankdir: "LR", nodesep: NODE_GAP, ranksep: 90 });
-    graph.setDefaultEdgeLabel((): object => ({}));
-    for (const id of group) {
-      graph.setNode(id, { width: NODE_WIDTH, height: NODE_HEIGHT });
-    }
-    for (const link of links) {
-      if (ids.has(link.from)) graph.setEdge(link.from, link.to);
-    }
-    layout(graph);
-
-    const columns: Map<number, HintId[]> = new Map<number, HintId[]>();
-    const yOf = (id: HintId): number => graph.node(id).y ?? 0;
-    for (const id of group) {
-      const x: number = graph.node(id).x ?? 0;
-      columns.set(x, [...(columns.get(x) ?? []), id]);
-    }
-    const highest: number = Math.min(...group.map(yOf));
-    for (const [x, column] of columns) {
-      // Cards are equally tall, so they can trade places within a column.
-      const slots: number[] = column
-        .map(yOf)
-        .sort((a: number, b: number): number => a - b);
-      column
-        .sort(
-          (a: HintId, b: HintId): number =>
-            urgencyOf(b) - urgencyOf(a) || yOf(a) - yOf(b),
-        )
-        .forEach((id: HintId, index: number): void => {
-          positions.set(id, { x, y: top + (slots[index] ?? 0) - highest });
-        });
-    }
-    top += Math.max(...group.map(yOf)) - highest + NODE_HEIGHT + NODE_GAP;
-  }
-  return positions;
-}
-
 type HintMapProps = {
   /** Hints that match the filters. */
   shown: readonly LinkedHint[];
   hints: readonly LinkedHint[];
   needs: HintNeeds;
+  /** Links that come from the game's rules, so they can't be removed. */
+  ruleNeeds: HintNeeds;
   self: { slot: number };
+  /** Identifies the room, to remember where its cards are. */
+  room: string;
+  /** The view is fitted again when this changes. */
+  search: string;
   onEdit: (hint: LinkedHint) => void;
+  onLink: (from: HintId, to: HintId) => void;
+  onUnlink: (from: HintId, to: HintId) => void;
 };
 
 export function HintMap({
   shown,
   hints,
   needs,
+  ruleNeeds,
   self,
+  room,
+  search,
   onEdit,
+  onLink,
+  onUnlink,
 }: HintMapProps): ReactElement {
   const [wantsPossible, setWantsPossible] = useState<boolean>(false);
   const [wantsAll, setWantsAll] = useState<boolean>(false);
-  const selfSlot: number = self.slot;
+  const [layout, setLayout] = useState<MapLayout>((): MapLayout =>
+    loadMapLayout(room),
+  );
+  /** Hints linked here count as shown, even if the search leaves them out. */
+  const [addedIds, setAddedIds] = useState<ReadonlySet<HintId>>(
+    new Set<HintId>(),
+  );
+  const [tidyCount, setTidyCount] = useState<number>(0);
 
-  const { nodes, edges, possibleCount, hiddenCount } = useMemo((): {
-    nodes: HintNode[];
-    edges: Edge[];
+  const byId: Map<HintId, LinkedHint> = useMemo(
+    (): Map<HintId, LinkedHint> =>
+      new Map<HintId, LinkedHint>(
+        hints.map((hint: LinkedHint): [HintId, LinkedHint] => [hint.id, hint]),
+      ),
+    [hints],
+  );
+  const { drawn, links, possibleCount, hiddenCount } = useMemo((): {
+    drawn: LinkedHint[];
+    links: HintLink[];
     possibleCount: number;
     hiddenCount: number;
   } => {
-    const byId: Map<HintId, LinkedHint> = new Map<HintId, LinkedHint>(
-      hints.map((hint: LinkedHint): [HintId, LinkedHint] => [hint.id, hint]),
-    );
-    const visible: LinkedHint[] = withChains(shown, byId);
+    const added: LinkedHint[] = [...addedIds]
+      .map((id: HintId): LinkedHint | undefined => byId.get(id))
+      .filter((hint: LinkedHint | undefined): hint is LinkedHint => !!hint);
+    const visible: LinkedHint[] = withChains([...shown, ...added], byId);
     const visibleIds: Set<HintId> = new Set<HintId>(
       visible.map((hint: RoomHint): HintId => hint.id),
     );
@@ -318,55 +132,58 @@ export function HintMap({
     ).length;
     const drawPossible: boolean =
       wantsPossible && possible <= MAX_POSSIBLE_LINKS;
-    const links: HintLink[] = allLinks.filter(
+    const drawnLinks: HintLink[] = allLinks.filter(
       (link: HintLink): boolean => !link.possible || drawPossible,
     );
     const linkedIds: Set<HintId> = new Set<HintId>(
-      links.flatMap((link: HintLink): HintId[] => [link.from, link.to]),
+      drawnLinks.flatMap((link: HintLink): HintId[] => [link.from, link.to]),
     );
     // Priorities are worth showing even when nothing is linked to them.
-    const drawn: LinkedHint[] = visible.filter(
+    const drawnHints: LinkedHint[] = visible.filter(
       (hint: LinkedHint): boolean =>
-        wantsAll ||
-        linkedIds.has(hint.id) || hint.wantedBy.length > 0,
+        wantsAll || linkedIds.has(hint.id) || hint.wantedBy.length > 0,
     );
-    const positions: Map<HintId, Point> = arrange(drawn, links);
-
     return {
-      nodes: drawn.map(
-        (hint: LinkedHint): HintNode => ({
-          id: hint.id,
-          type: "hint",
-          position: positions.get(hint.id) ?? { x: 0, y: 0 },
-          width: NODE_WIDTH,
-          height: NODE_HEIGHT,
-          data: { hint, self: { slot: selfSlot } },
-          ariaLabel: `${hint.item} for ${hint.receiver.name}, ${hint.state}`,
-        }),
-      ),
-      edges: links.map((link: HintLink): Edge => {
-        const color: string = link.possible
-          ? "var(--mantine-color-dimmed)"
-          : byId.get(link.from)?.found
-            ? "var(--mantine-color-green-text)"
-            : "var(--mantine-color-red-text)";
-        return {
-          id: `${link.from}>${link.to}`,
-          source: link.from,
-          target: link.to,
-          style: {
-            stroke: color,
-            strokeWidth: link.possible ? 1 : 2,
-            strokeDasharray: link.possible ? "4 4" : undefined,
-            opacity: link.possible ? 0.6 : 1,
-          },
-          markerEnd: { type: MarkerType.ArrowClosed, color },
-        };
-      }),
+      drawn: drawnHints,
+      links: drawnLinks,
       possibleCount: possible,
-      hiddenCount: visible.length - drawn.length,
+      hiddenCount: visible.length - drawnHints.length,
     };
-  }, [shown, hints, needs, selfSlot, wantsPossible, wantsAll]);
+  }, [shown, byId, needs, wantsPossible, wantsAll, addedIds]);
+
+  const places: Map<HintId, Place> = useMemo(
+    (): Map<HintId, Place> => placeCards(drawn, links, layout),
+    [drawn, links, layout],
+  );
+
+  /** From the first move on, no card moves unless the player moves it. */
+  function keepPlaces(moved: MapLayout, isDone: boolean): void {
+    const next: MapLayout = new Map<HintId, Place>([
+      ...layout,
+      ...places,
+      ...moved,
+    ]);
+    setLayout(next);
+    if (isDone) saveMapLayout(room, next);
+  }
+
+  /** Until a card is moved, a new arrow puts all of them in order again. */
+  function keepMovedPlaces(): void {
+    if (layout.size > 0) keepPlaces(new Map<HintId, Place>(), true);
+  }
+
+  function handleLink(from: HintId, to: HintId, added?: AddedCard): void {
+    if (added) {
+      setAddedIds(new Set<HintId>([...addedIds, from, to]));
+      keepPlaces(new Map<HintId, Place>([[added.id, added.place]]), true);
+    } else keepMovedPlaces();
+    onLink(from, to);
+  }
+
+  function handleUnlink(from: HintId, to: HintId): void {
+    keepMovedPlaces();
+    onUnlink(from, to);
+  }
 
   const tooMany: boolean = wantsPossible && possibleCount > MAX_POSSIBLE_LINKS;
 
@@ -374,9 +191,10 @@ export function HintMap({
     <Stack gap="xs">
       <Group justify="space-between">
         <Text size="sm" c="dimmed">
-          Arrows go from what has to be found first to what it unlocks. Select a
-          hint to set its priority or what it needs.
-          Drag to move around.
+          Arrows go from what has to be found first to what it unlocks. Drag
+          from a card&apos;s right dot to what it unlocks, or from its left dot
+          to what it needs. Drop it on an empty spot to pick from every hint.
+          Drag cards to move them, and click one for details.
         </Text>
         <Group gap="lg">
           <Switch
@@ -403,44 +221,41 @@ export function HintMap({
           hints to see them.
         </Text>
       )}
-      {nodes.length > 0 ? (
-        <Box
-          h={560}
-          bd="1px solid var(--mantine-color-default-border)"
-          style={{ borderRadius: "var(--mantine-radius-md)" }}
-        >
-          <ReactFlow<HintNode>
-            // Start over with a fitted view when other hints are shown.
-            key={nodes.map((node: HintNode): string => node.id).join()}
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={NODE_TYPES}
-            fitView
-            fitViewOptions={{
-              maxZoom: 1,
-              nodes: nodes.filter(
-                (node: HintNode): boolean => node.position.y < OPENING_HEIGHT,
-              ),
-            }}
-            minZoom={0.1}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            edgesFocusable={false}
-            deleteKeyCode={null}
-            preventScrolling={false}
-            zoomOnScroll={false}
-            onNodeClick={(_event: MouseEvent, node: HintNode): void => {
-              if (!node.data.hint.found) onEdit(node.data.hint);
-            }}
-          >
-            <Background />
-            <Controls showInteractive={false} />
-          </ReactFlow>
-        </Box>
+      {drawn.length > 0 ? (
+        <HintFlow
+          id="hint-map"
+          height={560}
+          // Start over with a fitted view for another search, but not when
+          // hints change by themselves while the map is in use.
+          viewKey={JSON.stringify([search, wantsAll, wantsPossible, tidyCount])}
+          openingHeight={OPENING_HEIGHT}
+          drawn={drawn}
+          links={links}
+          places={places}
+          hints={hints}
+          needs={needs}
+          ruleNeeds={ruleNeeds}
+          self={self}
+          onMove={keepPlaces}
+          onTidy={
+            layout.size > 0
+              ? (): void => {
+                  setLayout(new Map<HintId, Place>());
+                  saveMapLayout(room, new Map<HintId, Place>());
+                  setTidyCount(tidyCount + 1);
+                }
+              : undefined
+          }
+          onOpen={onEdit}
+          onLink={handleLink}
+          onUnlink={handleUnlink}
+        />
       ) : (
         !tooMany && (
           <Text size="sm" c="dimmed" py="xl" ta="center">
             None of these hints need each other, as far as we know.
+            {!wantsAll &&
+              " Turn on hints without links to draw arrows yourself."}
             {possibleCount > 0 &&
               !wantsPossible &&
               " Turn on possible links to see guesses."}
@@ -448,7 +263,7 @@ export function HintMap({
         )
       )}
       <Text size="xs" c="dimmed">
-        Solid red: still blocking. Solid green: found. {" "}
+        Solid red: still blocking. Solid green: found.{" "}
         {wantsPossible &&
           "Dashed: a guess, for games whose rules we don't know. "}
         {hiddenCount > 0 &&

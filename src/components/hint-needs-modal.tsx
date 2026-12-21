@@ -1,66 +1,50 @@
 "use client";
 
-import {
-  Button,
-  Checkbox,
-  Group,
-  Modal,
-  MultiSelect,
-  Stack,
-  Text,
-  type ComboboxItem,
-} from "@mantine/core";
+import { Button, Checkbox, Group, Modal, Stack, Text } from "@mantine/core";
 import { Fragment, type ChangeEvent, type ReactElement } from "react";
 
 import { ColoredPart } from "@/components/colored-part";
+import { HintChain } from "@/components/hint-chain";
 import { HintStateBadge } from "@/components/hint-state-badge";
 import { isWantedBy } from "@/components/priority-button";
-import { getCandidates, type LinkedHint } from "@/lib/hint-links";
-import type { HintId, HintNeeds, RoomHint } from "@/lib/hint-store";
+import type { LinkedHint } from "@/lib/hint-links";
+import type { HintId, RoomHint } from "@/lib/hint-store";
 import { playerPart } from "@/lib/server-feed";
+import type { LinkedHints } from "@/lib/use-linked-hints";
 
 type HintNeedsModalProps = {
-  hint: LinkedHint | null;
-  hints: readonly LinkedHint[];
-  needs: HintNeeds;
-  /** Links that come from the game's rules, so they can't be removed. */
-  ruleNeeds: HintNeeds;
+  hintId: HintId | null;
+  room: LinkedHints;
   self: { slot: number };
-  onChange: (id: HintId, needs: readonly HintId[]) => void;
-  onPriority: (hint: RoomHint, wanted: boolean) => void;
+  /** Opens another hint from the small map. */
+  onPick: (id: HintId) => void;
   onClose: () => void;
 };
 
 export function HintNeedsModal({
-  hint,
-  hints,
-  needs,
-  ruleNeeds,
+  hintId,
+  room,
   self,
-  onChange,
-  onPriority,
+  onPick,
   onClose,
 }: HintNeedsModalProps): ReactElement {
+  const { linked, needs, ruleNeeds }: LinkedHints = room;
+  const hint: LinkedHint | undefined = linked.find(
+    ({ id }: LinkedHint): boolean => id === hintId,
+  );
   const isRule = (need: RoomHint): boolean =>
     !!hint && (ruleNeeds[hint.id]?.includes(need.id) ?? false);
   const rules: RoomHint[] = hint?.needs.filter(isRule) ?? [];
-  const marked: RoomHint[] =
-    hint?.needs.filter((need: RoomHint): boolean => !isRule(need)) ?? [];
-  const options: ComboboxItem[] = hint
-    ? getCandidates(hint, hints, needs)
-        .filter((other: RoomHint): boolean => !isRule(other))
-        .map((other: RoomHint): ComboboxItem => ({
-          value: other.id,
-          label: `${other.item} (${other.location}, ${other.finder.name}'s world)${
-            other.found ? " – found" : ""
-          }`,
-        }))
-    : [];
 
   return (
-    <Modal opened={hint !== null} onClose={onClose} title="Hint details">
+    <Modal
+      opened={hint !== undefined}
+      onClose={onClose}
+      title="Hint details"
+      size={900}
+    >
       {hint && (
-        <Stack>
+        <Stack key={hint.id}>
           <Group justify="space-between" align="flex-start" wrap="nowrap">
             <Text size="sm">
               <ColoredPart kind={hint.kind} text={hint.item} /> for{" "}
@@ -75,6 +59,21 @@ export function HintNeedsModal({
             </Text>
             <HintStateBadge state={hint.state} />
           </Group>
+          <HintChain
+            hint={hint}
+            hints={linked}
+            needs={needs}
+            ruleNeeds={ruleNeeds}
+            self={self}
+            onOpen={({ id }: LinkedHint): void => onPick(id)}
+            onLink={room.link}
+            onUnlink={room.unlink}
+          />
+          <Text size="xs" c="dimmed">
+            Needs are on the left, unlocks on the right. You can also drag from
+            a card&apos;s dot to another card or an empty spot, and drag cards
+            to move them.
+          </Text>
           <Checkbox
             label="Priority for me"
             description={
@@ -86,43 +85,20 @@ export function HintNeedsModal({
             }
             checked={isWantedBy(hint, self.slot)}
             onChange={(event: ChangeEvent<HTMLInputElement>): void =>
-              onPriority(hint, event.currentTarget.checked)
+              room.setPriority(hint, event.currentTarget.checked)
             }
           />
           {rules.length > 0 && (
             <Text size="sm">
               {hint.finder.game}&apos;s rules require{" "}
-              {rules.map(
-                (need: RoomHint, index: number): ReactElement => (
-                  <Fragment key={need.id}>
-                    {index > 0 && " and "}
-                    <ColoredPart kind={need.kind} text={need.item} />
-                    {need.found && " (found)"}
-                  </Fragment>
-                ),
-              )}
+              {rules.map((need: RoomHint, index: number): ReactElement => (
+                <Fragment key={need.id}>
+                  {index > 0 && " and "}
+                  <ColoredPart kind={need.kind} text={need.item} />
+                  {need.found && " (found)"}
+                </Fragment>
+              ))}
               .
-            </Text>
-          )}
-          {options.length > 0 ? (
-            <MultiSelect
-              label={
-                rules.length > 0 ? "Also needs" : "Needs these hints first"
-              }
-              description={`Only items going to ${hint.finder.name} are listed, because ${hint.finder.name} has to reach the location.`}
-              placeholder={marked.length === 0 ? "Pick hints" : undefined}
-              data={options}
-              value={marked.map((need: RoomHint): HintId => need.id)}
-              onChange={(value: string[]): void => onChange(hint.id, value)}
-              searchable
-              clearable
-              hidePickedOptions
-              nothingFoundMessage="No matching hint"
-            />
-          ) : (
-            <Text size="sm" c="dimmed">
-              There is no {rules.length > 0 ? "other " : ""}hint to pick yet.
-              Hints for items going to {hint.finder.name} will show up here.
             </Text>
           )}
           <Text size="xs" c="dimmed">

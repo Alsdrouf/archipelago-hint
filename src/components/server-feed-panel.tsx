@@ -89,8 +89,8 @@ export function ServerFeedPanel({
   }
 
   return (
-    <Paper withBorder p="lg">
-      <Stack>
+    <Paper withBorder p="lg" h="100%" display="flex">
+      <Stack flex={1} miw={0}>
         <Group justify="space-between">
           <Title order={2} size="h4">
             Server feed
@@ -106,9 +106,12 @@ export function ServerFeedPanel({
             }}
           />
         </Group>
-        <Box pos="relative">
+        {/* Fills the card, which is as tall as the players' one next to it.
+            Out of the flow, so that messages don't make the card grow. */}
+        <Box pos="relative" flex={1} mih={{ base: 360, md: 440 }}>
           <ScrollArea
-            h={{ base: 360, md: 520 }}
+            pos="absolute"
+            inset={0}
             type="auto"
             offsetScrollbars="y"
             viewportRef={viewport}
@@ -123,41 +126,39 @@ export function ServerFeedPanel({
               </Text>
             ) : (
               <Stack gap={6} role="log">
-                {visible.map(
-                  (message: FeedMessage): ReactElement => (
-                    <Group
-                      key={message.id}
-                      gap="sm"
-                      wrap="nowrap"
-                      align="baseline"
+                {visible.map((message: FeedMessage): ReactElement => (
+                  <Group
+                    key={message.id}
+                    gap="sm"
+                    wrap="nowrap"
+                    align="baseline"
+                  >
+                    <Text
+                      component="time"
+                      dateTime={message.receivedAt.toISOString()}
+                      size="xs"
+                      c="dimmed"
+                      flex="none"
+                      style={{ fontVariantNumeric: "tabular-nums" }}
                     >
-                      <Text
-                        component="time"
-                        dateTime={message.receivedAt.toISOString()}
-                        size="xs"
-                        c="dimmed"
-                        flex="none"
-                        style={{ fontVariantNumeric: "tabular-nums" }}
-                      >
-                        {timeFormat.format(message.receivedAt)}
-                      </Text>
-                      <Text
-                        size="sm"
-                        miw={0}
-                        style={{
-                          overflowWrap: "anywhere",
-                          whiteSpace: "pre-wrap",
-                        }}
-                      >
-                        {message.parts.map(
-                          (part: FeedPart, index: number): ReactElement => (
-                            <ColoredPart key={index} {...part} />
-                          ),
-                        )}
-                      </Text>
-                    </Group>
-                  ),
-                )}
+                      {timeFormat.format(message.receivedAt)}
+                    </Text>
+                    <Text
+                      size="sm"
+                      miw={0}
+                      style={{
+                        overflowWrap: "anywhere",
+                        whiteSpace: "pre-wrap",
+                      }}
+                    >
+                      {message.parts.map(
+                        (part: FeedPart, index: number): ReactElement => (
+                          <ColoredPart key={index} {...part} />
+                        ),
+                      )}
+                    </Text>
+                  </Group>
+                ))}
               </Stack>
             )}
           </ScrollArea>

@@ -9,8 +9,11 @@ Enter the server, port, slot name and, if the room has one, the password. The
 server defaults to `archipelago.gg`. Rooms there each get their own port, which
 is shown on the room page; 38281 is the default for self-hosted servers.
 
-Once connected, the page shows the room, its players and a live server feed that
-can be filtered by items, hints and chat. The box under the feed sends chat and
+Once connected, the page shows the room, its players with their status (offline,
+online, ready, playing or finished) and a live server feed that
+can be filtered by items, hints and chat. Your own progress is always shown next
+to your game. For the others, "Update %" sends `!status`, which the whole room sees
+in chat; their checks are then counted live and shared with everyone using this app. The box under the feed sends chat and
 server commands such as `!hint`, and completes commands, items and locations.
 
 ### Hints
@@ -22,17 +25,27 @@ joined with `and`, `or`, `not` and brackets, and suggests them as you type:
 (status: open and inTheWorldOf: me) or (status: blocked and itemFor: me)
 ```
 
-The filters are `status`, `itemFor`, `inTheWorldOf`, `priority`, `item`,
-`location`, `type` and `game`. Put names with spaces in quotes.
- Archipelago servers don't
+The filters are `status`, `isBlocking` (`true` or `false`), `itemFor`, `inTheWorldOf`, `priority`, `item`,
+`location`, `type` and `game`. Put names with spaces in quotes. `me`
+is short for your own username, which works too. The search starts
+with what you can do now; clear it to see every hint that is not found yet.
+Archipelago servers don't
 share game logic. For Balatro the app knows the rules, so a location such as
 "Nebula Deck Ante 2 Orange Stake" is blocked until "Nebula Deck Orange Stake" is
 found. For other games, mark which hints have to be found before another one can
 be reached (or add the game's rules to `src/lib/hint-rules.ts`). The links are kept in
 the room's data storage, so everyone using this app there sees them. The map
-draws them, and can also guess at possible links in games without rules.
+draws them, and can also guess at possible links in games without rules. On the map
+you can move the cards, which is remembered in your browser only, and drag from one
+card's dot to another card to add a link for everyone. Dropping it on an empty spot
+opens a list of the hints that fit. Clicking a hint opens a small map of what it needs
+and unlocks, which can be edited the same way.
 
 Anyone can star a hint as a priority, which everyone using the app sees too.
+
+The checks table lists every location in your own world, whether it is done, and
+the item there if it was hinted. It has the same search, plus `isHinted`, and its
+`status` is `left`, `blocked` or `done`. Servers don't share other players' checks.
 
 The browser connects straight to the Archipelago server, trying `wss://` first
 and then `ws://`. If you serve this app over HTTPS, browsers only allow `wss://`.
