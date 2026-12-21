@@ -80,6 +80,12 @@ reverse proxy with HTTPS in front. These can be set in a `.env` file:
 | `WEB_PORT` | `3000`      | Port on the server                                    |
 | `WEB_BIND` | `127.0.0.1` | Set to `0.0.0.0` to allow access from other computers |
 
+### Published image
+
+GitHub Actions builds the image on every push to `main` and publishes it as
+`ghcr.io/alsdrouf/archipelago-hint:latest`. Pushing a tag such as `v1.2.0` also
+publishes `1.2.0` and `1.2`.
+
 ## Develop with hot reload
 
 ```bash
