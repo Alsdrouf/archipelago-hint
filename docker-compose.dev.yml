@@ -1,0 +1,21 @@
+# Development overrides with hot reload. Start with: npm run docker:dev
+services:
+  web:
+    image: archipelago-hint-web-dev
+    build:
+      target: dev
+    restart: "no"
+    develop:
+      # Files are copied in as they change, because Docker on Windows doesn't
+      # report changes in mounted folders to the Next.js file watcher.
+      watch:
+        - action: rebuild
+          path: package-lock.json
+        - action: sync
+          path: .
+          target: /app
+          ignore:
+            - .git/
+            - .next/
+            - node_modules/
+            - package-lock.json

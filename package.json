@@ -4,23 +4,30 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "docker:dev": "docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch",
     "build": "next build",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "@mantine/core": "^9.9.1",
+    "@mantine/form": "^9.9.1",
+    "@mantine/hooks": "^9.9.1",
+    "@xyflow/react": "^13.1.0",
+    "archipelago.js": "^2.1.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
-    "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "jiti": "^2.7.0",
+    "typescript": "^5",
+    "typescript-eslint": "^8.76.0"
   }
 }
