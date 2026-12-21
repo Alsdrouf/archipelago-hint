@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Stack, Table, Text } from "@mantine/core";
+import { Stack, Table, Text } from "@mantine/core";
 import type { Client, Player } from "archipelago.js";
 import {
   useMemo,
@@ -9,12 +9,15 @@ import {
   type ReactElement,
 } from "react";
 
+import { AskHintModal } from "@/components/ask-hint-modal";
 import { ClickableRow } from "@/components/clickable-row";
 import { ColoredPart } from "@/components/colored-part";
 import { HintNeedsModal } from "@/components/hint-needs-modal";
 import { HintStateBadge } from "@/components/hint-state-badge";
+import { PagedTable } from "@/components/paged-table";
 import { QuerySearch, type QueryExample } from "@/components/query-search";
-import { getCheckStore, type Check, type CheckStore } from "@/lib/check-store";
+import { getCheckStore, type Check, type CheckState } from "@/lib/check-store";
+import type { ClientStore } from "@/lib/client-store";
 import type { LinkedHint } from "@/lib/hint-links";
 import {
   CHECK_LANGUAGE,
@@ -37,15 +40,12 @@ const EXAMPLES: readonly QueryExample[] = [
   { label: "All", query: "status: any" },
 ];
 
-/** Some games have thousands of checks, too many to draw at once. */
-const PAGE_SIZE: number = 200;
-
 /** A check as the search sees it. */
-type CheckRow = QuerySubject & { id: HintId };
+type CheckRow = QuerySubject & { id: HintId; state: CheckState };
 
 /** Every check in the connected player's world. */
 export function ChecksPanel({ client }: { client: Client }): ReactElement {
-  const store: CheckStore = getCheckStore(client);
+  const store: ClientStore<readonly Check[]> = getCheckStore(client);
   const checks: readonly Check[] = useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
@@ -53,8 +53,8 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
   );
   const hints: LinkedHints = useLinkedHints(client);
   const { linked }: LinkedHints = hints;
-  const [limit, setLimit] = useState<number>(PAGE_SIZE);
   const [openedId, setOpenedId] = useState<HintId | null>(null);
+  const [askedLocation, setAskedLocation] = useState<string | null>(null);
   const self: Player = client.players.self;
   const { slot, name, alias }: QuerySelf = self;
 
@@ -81,7 +81,7 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
         ),
         { slot, name, alias },
         CHECK_LANGUAGE,
-        rows.map(({ location }: CheckRow): string => location),
+        { locations: rows.map(({ location }: CheckRow): string => location) },
       ),
     [rows, slot, name, alias],
   );
@@ -108,13 +108,7 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
           %)
         </Text>
         <QuerySearch
-          query={{
-            ...query,
-            setText: (text: string): void => {
-              query.setText(text);
-              setLimit(PAGE_SIZE);
-            },
-          }}
+          query={query}
           context={context}
           placeholder="Type a name, or a filter such as isHinted: true"
           examples={EXAMPLES}
@@ -127,68 +121,50 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
               : "No checks match this search."}
           </Text>
         ) : (
-          <Table.ScrollContainer minWidth={600} maxHeight={560}>
-            <Table stickyHeader highlightOnHover verticalSpacing="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>State</Table.Th>
-                  <Table.Th>Location</Table.Th>
-                  <Table.Th>Hinted item</Table.Th>
-                  <Table.Th>For</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {shown.slice(0, limit).map((row: CheckRow): ReactElement => {
-                  const { id, location, state, hint }: CheckRow = row;
-                  return (
-                    <ClickableRow
-                      key={id}
-                      onOpen={
-                        hint && !hint.found
-                          ? (): void => setOpenedId(hint.id)
-                          : undefined
-                      }
-                    >
-                      <Table.Td>
-                        <HintStateBadge state={state} />
-                      </Table.Td>
-                      <Table.Td>
-                        <ColoredPart kind="location" text={location} />
-                      </Table.Td>
-                      <Table.Td>
-                        {hint && (
-                          <ColoredPart kind={hint.kind} text={hint.item} />
-                        )}
-                      </Table.Td>
-                      <Table.Td>
-                        {hint && (
-                          <ColoredPart
-                            {...playerPart(
-                              hint.receiver,
-                              self,
-                              hint.receiver.name,
-                            )}
-                          />
-                        )}
-                      </Table.Td>
-                    </ClickableRow>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-            {shown.length > limit && (
-              <Button
-                variant="default"
-                fullWidth
-                mt="xs"
-                onClick={(): void => setLimit(limit + PAGE_SIZE)}
-              >
-                Show more ({shown.length - limit} left)
-              </Button>
-            )}
-          </Table.ScrollContainer>
+          <PagedTable<CheckRow>
+            key={query.appliedText}
+            columns={["State", "Location", "Hinted item", "For"]}
+            rows={shown}
+            renderRow={(row: CheckRow): ReactElement => {
+              const { id, location, state, done, hint }: CheckRow = row;
+              return (
+                <ClickableRow
+                  key={id}
+                  onOpen={
+                    done
+                      ? undefined
+                      : hint
+                        ? (): void => setOpenedId(hint.id)
+                        : (): void => setAskedLocation(location)
+                  }
+                >
+                  <Table.Td>
+                    <HintStateBadge state={state} />
+                  </Table.Td>
+                  <Table.Td>
+                    <ColoredPart kind="location" text={location} />
+                  </Table.Td>
+                  <Table.Td>
+                    {hint && <ColoredPart kind={hint.kind} text={hint.item} />}
+                  </Table.Td>
+                  <Table.Td>
+                    {hint && (
+                      <ColoredPart
+                        {...playerPart(hint.receiver, self, hint.receiver.name)}
+                      />
+                    )}
+                  </Table.Td>
+                </ClickableRow>
+              );
+            }}
+          />
         )}
       </Stack>
+      <AskHintModal
+        client={client}
+        location={askedLocation}
+        onClose={(): void => setAskedLocation(null)}
+      />
       <HintNeedsModal
         hintId={openedId}
         room={hints}

@@ -85,7 +85,7 @@ function splitLeadingName(
   ];
 }
 
-function toPart(node: MessageNode, client: Client): FeedPart {
+export function toFeedPart(node: MessageNode, client: Client): FeedPart {
   switch (node.type) {
     case "item":
       return { kind: itemKind(node.item), text: node.text };
@@ -133,8 +133,8 @@ export function createServerFeed(client: Client): ServerFeed {
     .on("chat", categorize("chat"))
     .on("serverChat", categorize("chat"))
     .on("message", (_text: string, nodes: MessageNode[]): void => {
-      const parts: FeedPart[] = nodes.map(
-        (node: MessageNode): FeedPart => toPart(node, client),
+      const parts: FeedPart[] = nodes.map((node: MessageNode): FeedPart =>
+        toFeedPart(node, client),
       );
       const message: FeedMessage = {
         id: nextId++,

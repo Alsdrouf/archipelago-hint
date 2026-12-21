@@ -45,7 +45,7 @@ type QuerySearchProps = {
   placeholder: string;
   examples: readonly QueryExample[];
   /** What the search leaves out by itself. */
-  note: string;
+  note?: string;
 };
 
 /** A search field with filters as tags, suggestions and example queries. */
@@ -206,9 +206,11 @@ export function QuerySearch({
             {example.label}
           </Button>
         ))}
-        <Text size="xs" c="dimmed">
-          {note}
-        </Text>
+        {note && (
+          <Text size="xs" c="dimmed">
+            {note}
+          </Text>
+        )}
       </Group>
     </Stack>
   );

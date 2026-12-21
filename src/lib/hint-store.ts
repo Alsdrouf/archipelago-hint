@@ -32,6 +32,18 @@ export type RoomHint = {
   wantedBy: readonly HintPlayer[];
 };
 
+export function toHintPlayer(client: Client, slot: number): HintPlayer {
+  const { team } = client.players.self;
+  const player: Player | undefined = client.players.findPlayer(slot, team);
+  const info = client.players.slots[slot];
+  return {
+    slot,
+    name: player?.alias ?? info?.name ?? `Player ${String(slot)}`,
+    game: info?.game ?? "",
+    members: info?.group_members ?? [],
+  };
+}
+
 /** For each hint, the hints that have to be found before it can be reached. */
 export type HintNeeds = Readonly<Record<HintId, readonly HintId[]>>;
 
@@ -158,16 +170,7 @@ function createHintStore(client: Client): HintStore {
     for (const listener of listeners) listener();
   }
 
-  function toPlayer(slot: number): HintPlayer {
-    const player: Player | undefined = client.players.findPlayer(slot, team);
-    const info = client.players.slots[slot];
-    return {
-      slot,
-      name: player?.alias ?? info?.name ?? `Player ${String(slot)}`,
-      game: info?.game ?? "",
-      members: info?.group_members ?? [],
-    };
-  }
+  const toPlayer = (slot: number): HintPlayer => toHintPlayer(client, slot);
 
   function buildHints(): RoomHint[] {
     // A hint is listed for both its finder and its receiver, so remove doubles.

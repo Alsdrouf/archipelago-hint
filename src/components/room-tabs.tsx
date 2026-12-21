@@ -6,8 +6,9 @@ import type { ReactElement } from "react";
 
 import { ChecksPanel } from "@/components/checks-panel";
 import { HintsPanel } from "@/components/hints-panel";
+import { ItemsPanel } from "@/components/items-panel";
 
-/** The room's hints and the player's checks. Each keeps its own search. */
+/** The room's hints, and the player's checks and items, each with a search. */
 export function RoomTabs({ client }: { client: Client }): ReactElement {
   return (
     <Paper withBorder p="lg">
@@ -21,12 +22,16 @@ export function RoomTabs({ client }: { client: Client }): ReactElement {
           <Tabs.Tab value="checks">
             Checks ({client.players.self.game})
           </Tabs.Tab>
+          <Tabs.Tab value="items">Items</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="hints" pt="md">
           <HintsPanel client={client} />
         </Tabs.Panel>
         <Tabs.Panel value="checks" pt="md">
           <ChecksPanel client={client} />
+        </Tabs.Panel>
+        <Tabs.Panel value="items" pt="md">
+          <ItemsPanel client={client} />
         </Tabs.Panel>
       </Tabs>
     </Paper>

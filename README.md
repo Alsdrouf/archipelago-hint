@@ -44,8 +44,12 @@ and unlocks, which can be edited the same way.
 Anyone can star a hint as a priority, which everyone using the app sees too.
 
 The checks table lists every location in your own world, whether it is done, and
-the item there if it was hinted. It has the same search, plus `isHinted`, and its
+the item there if it was hinted. Clicking a check
+opens its hint, or asks for one. It has the same search, plus `isHinted`, and its
 `status` is `left`, `blocked` or `done`. Servers don't share other players' checks.
+
+The items tab lists what you received, newest first or added up, and can be searched
+with `type`, `from`, `item` and `location`.
 
 The browser connects straight to the Archipelago server, trying `wss://` first
 and then `ws://`. If you serve this app over HTTPS, browsers only allow `wss://`.

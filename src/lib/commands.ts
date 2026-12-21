@@ -2,7 +2,7 @@ import type { Client } from "archipelago.js";
 
 const MAX_SUGGESTIONS: number = 50;
 
-type ArgumentSource = "items" | "locations";
+export type NameSource = "items" | "locations";
 
 type Command = {
   name: string;
@@ -10,7 +10,7 @@ type Command = {
   /** Whether the command can be followed by text, so a space is added after it. */
   takesText?: boolean;
   /** Which names of the player's own game to suggest after the command. */
-  suggests?: ArgumentSource;
+  suggests?: NameSource;
 };
 
 export type Suggestion = {
@@ -62,7 +62,8 @@ const COMMANDS: readonly Command[] = [
   { name: "!license", description: "Show the software licence" },
 ];
 
-function namesFor(source: ArgumentSource, client: Client): string[] {
+/** Names in the player's own game that a hint can be asked for. */
+export function getNames(source: NameSource, client: Client): string[] {
   const game: string = client.players.self.game;
   if (source === "items") {
     return Object.keys(client.package.findPackage(game)?.itemTable ?? {});
@@ -76,7 +77,7 @@ function namesFor(source: ArgumentSource, client: Client): string[] {
 }
 
 /** Matches at the start of a name come first, then matches anywhere in it. */
-function searchNames(names: readonly string[], query: string): string[] {
+export function searchNames(names: readonly string[], query: string): string[] {
   const needle: string = query.trim().toLowerCase();
   const rank = (name: string): number => {
     const index: number = name.toLowerCase().indexOf(needle);
@@ -106,13 +107,11 @@ export function getSuggestions(text: string, client: Client): Suggestion[] {
   if (space === -1) {
     return COMMANDS.filter((command: Command): boolean =>
       command.name.startsWith(text.toLowerCase()),
-    ).map(
-      (command: Command): Suggestion => ({
-        value: command.takesText ? `${command.name} ` : command.name,
-        label: command.name,
-        description: command.description,
-      }),
-    );
+    ).map((command: Command): Suggestion => ({
+      value: command.takesText ? `${command.name} ` : command.name,
+      label: command.name,
+      description: command.description,
+    }));
   }
 
   const typedName: string = text.slice(0, space).toLowerCase();
@@ -122,17 +121,20 @@ export function getSuggestions(text: string, client: Client): Suggestion[] {
   if (!command?.suggests) return [];
 
   return searchNames(
-    namesFor(command.suggests, client),
+    getNames(command.suggests, client),
     text.slice(space + 1),
-  ).map(
-    (name: string): Suggestion => ({
-      value: `${command.name} ${name}`,
-      label: name,
-    }),
-  );
+  ).map((name: string): Suggestion => ({
+    value: `${command.name} ${name}`,
+    label: name,
+  }));
 }
 
 /** Sends chat or a command. The server echoes it back, which adds it to the feed. */
 export function sendMessage(client: Client, text: string): void {
   client.socket.send({ cmd: "Say", text: text.trim() });
+}
+
+/** The command that asks for a hint about an item or a location. */
+export function getHintCommand(source: NameSource, name: string): string {
+  return `${source === "items" ? "!hint" : "!hint_location"} ${name}`;
 }

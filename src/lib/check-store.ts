@@ -1,5 +1,6 @@
 import type { Client } from "archipelago.js";
 
+import { createClientStore, type ClientStore } from "@/lib/client-store";
 import type { HintId } from "@/lib/hint-store";
 
 /** "left" doesn't mean reachable: without a hint, that isn't known. */
@@ -11,11 +12,6 @@ export type Check = {
   id: HintId;
   location: string;
   done: boolean;
-};
-
-export type CheckStore = {
-  subscribe: (listener: () => void) => () => void;
-  getSnapshot: () => readonly Check[];
 };
 
 function readChecks(client: Client): Check[] {
@@ -34,32 +30,11 @@ function readChecks(client: Client): Check[] {
     );
 }
 
-function createCheckStore(client: Client): CheckStore {
-  const listeners: Set<() => void> = new Set<() => void>();
-  let snapshot: readonly Check[] = readChecks(client);
-  client.room.on("locationsChecked", (): void => {
-    snapshot = readChecks(client);
-    for (const listener of listeners) listener();
-  });
-  return {
-    subscribe: (listener: () => void): (() => void) => {
-      listeners.add(listener);
-      return (): void => {
-        listeners.delete(listener);
-      };
-    },
-    getSnapshot: (): readonly Check[] => snapshot,
-  };
-}
-
-const stores: WeakMap<Client, CheckStore> = new WeakMap<Client, CheckStore>();
-
 /** Every check of a connected client's own player. */
-export function getCheckStore(client: Client): CheckStore {
-  let store: CheckStore | undefined = stores.get(client);
-  if (!store) {
-    store = createCheckStore(client);
-    stores.set(client, store);
-  }
-  return store;
-}
+export const getCheckStore: (client: Client) => ClientStore<readonly Check[]> =
+  createClientStore<readonly Check[]>(
+    readChecks,
+    (client: Client, onChange: () => void): void => {
+      client.room.on("locationsChecked", onChange);
+    },
+  );

@@ -1,19 +1,22 @@
 import type { CheckState } from "@/lib/check-store";
 import type { HintState, LinkedHint } from "@/lib/hint-links";
 import type { HintPlayer, RoomHint } from "@/lib/hint-store";
+import type { ReceivedItem } from "@/lib/item-store";
 import type { ItemKind } from "@/lib/server-feed";
 
 /**
- * The search language for hints and checks, for example:
+ * The search language for hints, checks and items, for example:
  * (status: open and inTheWorldOf: me) or (status: blocked and itemFor: me)
  */
 
-/** What can be searched: a hint, or a check with its hint if there is one. */
+/** What can be searched: a hint, a check (maybe hinted) or a received item. */
 export type QuerySubject = {
-  state: HintState | CheckState;
+  state?: HintState | CheckState;
+  /** Whether it is left out unless the query asks for a status. */
   done: boolean;
   location: string;
-  hint: LinkedHint | undefined;
+  hint?: LinkedHint | undefined;
+  received?: ReceivedItem;
 };
 
 type Test = (subject: QuerySubject) => boolean;
@@ -256,7 +259,7 @@ function booleanField(
 function playerField(
   name: string,
   description: string,
-  getPlayer: (hint: LinkedHint) => HintPlayer,
+  getPlayer: (subject: QuerySubject) => HintPlayer | undefined,
 ): Field {
   return {
     name,
@@ -266,7 +269,10 @@ function playerField(
         value,
         context,
       );
-      return onHint((hint: LinkedHint): boolean => matches(getPlayer(hint)));
+      return (subject: QuerySubject): boolean => {
+        const player: HintPlayer | undefined = getPlayer(subject);
+        return player !== undefined && matches(player);
+      };
     },
     values: playerValues,
     describe: describePlayer,
@@ -290,13 +296,19 @@ const IS_HINTED: Field = booleanField(
 const ITEM_FOR: Field = playerField(
   "itemFor",
   "Who receives the item",
-  ({ receiver }: LinkedHint): HintPlayer => receiver,
+  ({ hint }: QuerySubject): HintPlayer | undefined => hint?.receiver,
 );
 
 const IN_THE_WORLD_OF: Field = playerField(
   "inTheWorldOf",
   "Who has to find it",
-  ({ finder }: LinkedHint): HintPlayer => finder,
+  ({ hint }: QuerySubject): HintPlayer | undefined => hint?.finder,
+);
+
+const FROM: Field = playerField(
+  "from",
+  "Who found it",
+  ({ received }: QuerySubject): HintPlayer | undefined => received?.sender,
 );
 
 const PRIORITY: Field = {
@@ -326,8 +338,10 @@ const PRIORITY: Field = {
 const ITEM: Field = {
   name: "item",
   description: "Item name",
-  test: ({ text }: Value): Test =>
-    onHint(({ item }: LinkedHint): boolean => includes(item, text)),
+  test:
+    ({ text }: Value): Test =>
+    ({ hint, received }: QuerySubject): boolean =>
+      includes((hint ?? received)?.item ?? "", text),
   values: ({ items }: QueryContext): QueryOption[] => items.map(toOption),
 };
 
@@ -348,7 +362,8 @@ const TYPE: Field = {
   test: (value: Value): Test | null => {
     const kind: ItemKind | undefined = pickValue(KINDS, value);
     return kind
-      ? onHint((hint: LinkedHint): boolean => hint.kind === kind)
+      ? ({ hint, received }: QuerySubject): boolean =>
+          (hint ?? received)?.kind === kind
       : null;
   },
   values: (): QueryOption[] => [...KINDS],
@@ -412,6 +427,22 @@ export const CHECK_LANGUAGE: QueryLanguage = {
   ],
 };
 
+export const ITEM_LANGUAGE: QueryLanguage = {
+  fields: [TYPE, FROM, ITEM, LOCATION],
+  texts: ({ location, received }: QuerySubject): (string | undefined)[] => [
+    location,
+    received?.item,
+    received?.sender?.name,
+  ],
+};
+
+/** Names to understand and suggest on top of those in the hints. */
+type QueryNames = {
+  players?: readonly HintPlayer[];
+  items?: readonly string[];
+  locations?: readonly string[];
+};
+
 function findField(
   name: string,
   { language }: QueryContext,
@@ -425,13 +456,17 @@ export function createQueryContext(
   hints: readonly RoomHint[],
   self: QuerySelf,
   language: QueryLanguage = HINT_LANGUAGE,
-  /** Locations to suggest on top of the hinted ones. */
-  allLocations: readonly string[] = [],
+  names: QueryNames = {},
 ): QueryContext {
-  const players: Map<number, HintPlayer> = new Map<number, HintPlayer>();
+  const players: Map<number, HintPlayer> = new Map<number, HintPlayer>(
+    names.players?.map((player: HintPlayer): [number, HintPlayer] => [
+      player.slot,
+      player,
+    ]),
+  );
   const games: Set<string> = new Set<string>();
-  const items: Set<string> = new Set<string>();
-  const locations: Set<string> = new Set<string>(allLocations);
+  const items: Set<string> = new Set<string>(names.items);
+  const locations: Set<string> = new Set<string>(names.locations);
   for (const hint of hints) {
     for (const player of [hint.receiver, hint.finder, ...hint.wantedBy]) {
       players.set(player.slot, player);
