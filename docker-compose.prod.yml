@@ -1,9 +1,27 @@
 # Production. Start with: npm run docker:prod
 # It has its own project name, so it can run next to the development version.
+# The settings come from a .env file, see .env.example.
 name: archipelago-hint-prod
+
+x-hardened: &hardened
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 512m
+  pids_limit: 200
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
 
 services:
   web:
+    <<: *hardened
     image: archipelago-hint:latest
     build:
       context: .
@@ -11,8 +29,10 @@ services:
     ports:
       # Only this machine can reach it by default, for a reverse proxy with HTTPS.
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
-    restart: unless-stopped
-    init: true
+    environment:
+      API_URL: http://api:4000
+    networks:
+      - site
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
       interval: 30s
@@ -20,19 +40,77 @@ services:
       retries: 3
       start_period: 20s
       start_interval: 2s
-    # The app stores nothing on the server, so it needs no volumes or privileges.
-    read_only: true
+    # It stores nothing itself.
     tmpfs:
       - /tmp
       - /app/.next/cache:uid=1000,gid=1000
-    cap_drop:
-      - ALL
+
+  api:
+    <<: *hardened
+    image: archipelago-hint-api:latest
+    build:
+      context: backend
+      target: runner
+    environment:
+      DATABASE_URL: postgres://archipelago:${POSTGRES_PASSWORD:?Set it in .env}@db:5432/archipelago
+      AUTH_SECRET: ${AUTH_SECRET:?Set it in .env}
+      SITE_URL: ${SITE_URL:?Set it in .env to the address of the site, such as https://hints.example.com}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    # Not published: only the website can reach it.
+    networks:
+      - site
+      - data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:4000/api/health",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    tmpfs:
+      - /tmp
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: archipelago
+      POSTGRES_DB: archipelago
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set it in .env}
+    volumes:
+      - db:/var/lib/postgresql
+    # Only the API can reach it, and it can't reach the internet.
+    networks:
+      - data
+    healthcheck:
+      # Over the network, which is only open once the first setup is done.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "archipelago"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     mem_limit: 512m
-    pids_limit: 200
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "3"
+    logging: *logging
+
+networks:
+  site:
+  data:
+    internal: true
+
+volumes:
+  db:

@@ -3,9 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "setup": "node scripts/setup-env.mts",
     "predev": "node scripts/copy-pyodide.mts",
     "dev": "next dev",
+    "predocker:dev": "npm run setup",
     "docker:dev": "docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch",
+    "predocker:prod": "npm run setup",
     "docker:prod": "docker compose -f docker-compose.prod.yml up --build --detach --wait",
     "prebuild": "node scripts/copy-pyodide.mts",
     "build": "next build",

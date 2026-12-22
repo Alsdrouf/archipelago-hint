@@ -110,37 +110,81 @@ survive a refresh and can be bookmarked. Room details are never put in it.
 The browser connects straight to the Archipelago server, trying `wss://` first
 and then `ws://`. If you serve this app over HTTPS, browsers only allow `wss://`.
 
+## Accounts
+
+The hints, checks and tracker need no account. Accounts are there for hosting rooms on
+this website, which is being built. For now you can sign up, sign in and change your
+password, from the top right corner.
+
+| Role        | Can                                                                      |
+| ----------- | ------------------------------------------------------------------------ |
+| `user`      | Manage their own account                                                 |
+| `moderator` | The same for now. Will create and manage rooms                           |
+| `admin`     | Change roles, block, reset passwords and delete accounts (Manage users) |
+
+The first admin comes from the `ADMIN_USERNAME` and `ADMIN_PASSWORD` settings, when
+there is no admin yet. Changing them later changes nothing. There are no email
+addresses, so an admin resets forgotten passwords. Admins can't change their own role,
+so there is always one left.
+
+`backend/` holds the API: [NestJS](https://nestjs.com) with
+[Better Auth](https://better-auth.com) and PostgreSQL. Browsers only reach it through
+the website, which passes `/api` on to the address in `API_URL`. Without `API_URL`, the
+website works as before and hides everything about accounts.
+`backend/src/contract.ts` has the types that both use.
+
 ## Run with Docker
 
 ```bash
+npm run setup
 docker compose up --build
 ```
+
+`npm run setup` makes a `.env` file with random passwords, including the first admin's.
+Without npm, copy `.env.example` to `.env` and fill it in.
 
 Open http://localhost:3000. Set `WEB_PORT` to use a different host port.
 
 ## Run in production
+
+Make the `.env` file as above, set `SITE_URL` in it, then:
 
 ```bash
 docker compose -f docker-compose.prod.yml up --build --detach --wait
 ```
 
 `npm run docker:prod` does the same. Run it again after pulling changes to update.
-The app restarts by itself, is checked for health, and runs without write access or
-extra privileges. It has no login of its own: anyone who can open the page can use it.
+The website, the API and the database restart by themselves and are checked for health.
+The first two run without write access or extra privileges, and only the website is
+reachable from outside.
 
 By default only the server itself can open it, at http://localhost:3000, so put a
-reverse proxy with HTTPS in front. These can be set in a `.env` file:
+reverse proxy with HTTPS in front. It has to pass on the `Host` header and add the
+visitor's address to `X-Forwarded-For`, which limits how often someone can try
+passwords. Traefik and Caddy do both by themselves. These can be set in the `.env` file:
 
-| Setting    | Default     | Use                                                   |
-| ---------- | ----------- | ----------------------------------------------------- |
-| `WEB_PORT` | `3000`      | Port on the server                                    |
-| `WEB_BIND` | `127.0.0.1` | Set to `0.0.0.0` to allow access from other computers |
+| Setting             | Default     | Use                                                             |
+| ------------------- | ----------- | --------------------------------------------------------------- |
+| `SITE_URL`          |             | Required. The address people open, such as `https://hints.example.com` |
+| `AUTH_SECRET`       |             | Required. Random text, at least 32 characters                    |
+| `POSTGRES_PASSWORD` |             | Required. Letters and digits, set when the database is first made |
+| `ADMIN_USERNAME`    |             | The first admin                                                 |
+| `ADMIN_PASSWORD`    |             | The first admin's password, at least 10 characters              |
+| `WEB_PORT`          | `3000`      | Port on the server                                              |
+| `WEB_BIND`          | `127.0.0.1` | Set to `0.0.0.0` to allow access from other computers           |
 
-### Published image
+The accounts are in the `db` volume. To back them up:
 
-GitHub Actions builds the image on every push to `main` and publishes it as
-`ghcr.io/alsdrouf/archipelago-hint:latest`. Pushing a tag such as `v1.2.0` also
-publishes `1.2.0` and `1.2`.
+```bash
+docker compose -f docker-compose.prod.yml exec db pg_dump -U archipelago archipelago > backup.sql
+```
+
+### Published images
+
+GitHub Actions tests the API, builds the images on every push to `main` and publishes them as
+`ghcr.io/alsdrouf/archipelago-hint:latest` (the website) and
+`ghcr.io/alsdrouf/archipelago-hint-api:latest`. Pushing a tag such as `v1.2.0` also
+publishes `1.2.0` and `1.2`. The website's image also runs alone, without accounts.
 
 ## Develop with hot reload
 
@@ -148,9 +192,20 @@ publishes `1.2.0` and `1.2`.
 npm run docker:dev
 ```
 
-This runs the Next.js development server in Docker on the same address. Saved
-changes appear in the browser straight away, and stay connected to the room.
+This runs the website, the API and a database in Docker on the same address, and makes
+the `.env` file if there is none. Saved changes appear in the browser straight away, and
+stay connected to the room. The API restarts by itself.
 Changing the dependencies rebuilds the container.
+
+To test the API, start a database and run its tests:
+
+```bash
+docker run --rm --detach --publish 127.0.0.1:55432:5432 --env POSTGRES_PASSWORD=test postgres:18-alpine
+cd backend
+npm install
+npm run build
+npm test
+```
 
 ## Develop without Docker
 
@@ -158,3 +213,5 @@ Changing the dependencies rebuilds the container.
 npm install
 npm run dev
 ```
+
+This runs without accounts, unless `API_URL` points to a running API.

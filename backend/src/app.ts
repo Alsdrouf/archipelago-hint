@@ -1,0 +1,51 @@
+import type { Server } from "node:http";
+
+import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { toNodeHandler } from "better-auth/node";
+import { json } from "express";
+import type { Kysely } from "kysely";
+
+import { AppModule } from "./app.module.js";
+import { AUTH_PATHS, createAuth, migrateAuth, type Auth } from "./auth/auth.js";
+import { requireOwnOrigin } from "./auth/origin.js";
+import type { Config } from "./config.js";
+import { openDatabase, type Database } from "./database/database.js";
+import { createFirstAdmin } from "./users/first-admin.js";
+
+export type RunningApp = { server: Server; close: () => Promise<void> };
+
+/** Prepares the database and starts answering requests. */
+export async function startApp(config: Config): Promise<RunningApp> {
+  const database: Kysely<Database> = openDatabase(config.databaseUrl);
+  const auth: Auth = createAuth(config, database);
+  await migrateAuth(auth);
+  await createFirstAdmin(config, database, auth);
+
+  const app: NestExpressApplication =
+    await NestFactory.create<NestExpressApplication>(
+      AppModule.with(database, auth),
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- NestJS documents plain options.
+      { bodyParser: false },
+    );
+  app.disable("x-powered-by");
+  app.setGlobalPrefix("api");
+  app.use(requireOwnOrigin(config.siteOrigin));
+  app.use(json({ limit: "64kb" }));
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .post(
+      AUTH_PATHS.map((path: string): string => `/api/auth${path}`),
+      toNodeHandler(auth),
+    );
+  app.enableShutdownHooks();
+  await app.listen(config.port);
+  return {
+    server: app.getHttpServer(),
+    close: async (): Promise<void> => {
+      await app.close();
+      await database.destroy();
+    },
+  };
+}

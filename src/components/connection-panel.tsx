@@ -78,7 +78,7 @@ export function ConnectionPanel(): ReactElement {
   }
 
   return (
-    <Container size={session ? 1280 : 480} py={{ base: "xl", sm: 80 }}>
+    <Container size={session ? 1280 : 480} py={{ base: 64, sm: 80 }}>
       <Stack gap="lg">
         <Title order={1} size="h2">
           Archipelago Hint

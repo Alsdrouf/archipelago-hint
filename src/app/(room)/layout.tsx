@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 
-import { ColorSchemeSwitch } from "@/components/color-scheme-switch";
 import { ConnectionPanel } from "@/components/connection-panel";
+import { TopBar } from "@/components/top-bar";
 
 /**
  * The whole app is in the layout, which stays when the address changes, so that
@@ -14,7 +14,7 @@ export default function RoomLayout({
 }): ReactElement {
   return (
     <main>
-      <ColorSchemeSwitch />
+      <TopBar />
       <ConnectionPanel />
       {children}
     </main>

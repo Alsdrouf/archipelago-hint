@@ -1,6 +1,44 @@
+# The passwords come from a .env file. "npm run setup" makes one.
 services:
   web:
     build: .
     ports:
       - "${WEB_PORT:-3000}:3000"
+    environment:
+      API_URL: http://api:4000
     restart: unless-stopped
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgres://archipelago:${POSTGRES_PASSWORD:?Run "npm run setup" first}@db:5432/archipelago
+      AUTH_SECRET: ${AUTH_SECRET:?Run "npm run setup" first}
+      SITE_URL: ${SITE_URL:-http://localhost:${WEB_PORT:-3000}}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: archipelago
+      POSTGRES_DB: archipelago
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run "npm run setup" first}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      # Over the network, which is only open once the first setup is done.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "archipelago"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+volumes:
+  db:

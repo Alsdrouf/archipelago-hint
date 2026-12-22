@@ -75,9 +75,6 @@ export function ColorSchemeSwitch(): ReactElement | null {
   return (
     <Switch
       size="md"
-      pos="absolute"
-      top="var(--mantine-spacing-md)"
-      right="var(--mantine-spacing-md)"
       aria-label="Dark mode"
       checked={isDark}
       onChange={(event: ChangeEvent<HTMLInputElement>): void =>

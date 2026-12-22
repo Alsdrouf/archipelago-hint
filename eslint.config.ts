@@ -35,6 +35,8 @@ const eslintConfig: Linter.Config[] = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Has its own configuration.
+    "backend/**",
     // Copied from node_modules.
     "public/python/**",
   ]),

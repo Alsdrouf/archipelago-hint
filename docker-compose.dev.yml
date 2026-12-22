@@ -18,5 +18,29 @@ services:
             - .git/
             - .next/
             - node_modules/
+            - backend/
             - public/python/pyodide/
             - package-lock.json
+        - action: sync
+          path: backend/src/contract.ts
+          target: /app/backend/src/contract.ts
+
+  api:
+    image: archipelago-hint-api-dev
+    build:
+      target: dev
+    restart: "no"
+    develop:
+      watch:
+        - action: rebuild
+          path: backend/package-lock.json
+        - action: sync
+          path: backend
+          target: /app
+          ignore:
+            - dist/
+            - node_modules/
+            - package-lock.json
+
+  db:
+    restart: "no"

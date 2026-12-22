@@ -6,3 +6,8 @@ public/python/pyodide
 Dockerfile
 docker-compose*.yml
 *.md
+# The API has its own image. The website only needs the types they share.
+backend/*
+!backend/src
+backend/src/*
+!backend/src/contract.ts
