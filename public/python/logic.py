@@ -46,7 +46,7 @@ world_class = None
 def load(game: str) -> None:
     """Imports the world, which is already in the custom_worlds folder."""
     global world_class
-    for name in ("bsdiff4", "jellyfish", "websockets", "certifi"):
+    for name in ("Launcher", "bsdiff4", "jellyfish", "websockets", "certifi"):
         _stub(name)
     fast_json = types.ModuleType("orjson")
     fast_json.loads = json.loads

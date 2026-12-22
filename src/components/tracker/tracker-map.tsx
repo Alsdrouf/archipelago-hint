@@ -227,6 +227,30 @@ function SectionRow({ section }: { section: SectionView }): ReactElement {
   );
 }
 
+function percent(value: number, of: number): string {
+  return `${String((value / of) * 100)}%`;
+}
+
+/** The star on a pin's top right corner, apart from it so no other pin covers it. */
+function PinStar({ pin, map }: { pin: PinView; map: Size }): ReactElement | null {
+  if (pin.mark === "none") return null;
+  const outer: number = pin.size + pin.border * 2;
+  const size: number = outer * 0.75;
+  // A diamond has no corner there, so its star sits closer.
+  const offset: number = outer * (pin.shape === "diamond" ? 0.35 : 0.55);
+  return (
+    <Box
+      pos="absolute"
+      left={percent(pin.x + offset - size / 2, map.width)}
+      top={percent(pin.y - offset - size / 2, map.height)}
+      w={percent(size, map.width)}
+      style={{ aspectRatio: "1", lineHeight: 0, pointerEvents: "none" }}
+    >
+      <HintMark size="100%" mark={pin.mark} />
+    </Box>
+  );
+}
+
 /** Its details show while the mouse is on it, and stay open after a click. */
 function Pin({ pin, map }: { pin: PinView; map: Size }): ReactElement {
   const detailsOnHover: boolean = useTrackerSettings(
@@ -243,8 +267,6 @@ function Pin({ pin, map }: { pin: PinView; map: Size }): ReactElement {
   );
   const look: LevelLook = levelLook(pin.level, pin.sections);
   const outer: number = pin.size + pin.border * 2;
-  const percent = (value: number, of: number): string =>
-    `${String((value / of) * 100)}%`;
   return (
     <Popover
       position="bottom"
@@ -283,20 +305,7 @@ function Pin({ pin, map }: { pin: PinView; map: Size }): ReactElement {
             transform:
               pin.shape === "diamond" ? "rotate(45deg) scale(0.71)" : undefined,
           }}
-        >
-          {pin.mark !== "none" && (
-            <Box
-              pos="absolute"
-              top="-45%"
-              right="-45%"
-              w="75%"
-              h="75%"
-              style={{ lineHeight: 0 }}
-            >
-              <HintMark size="100%" mark={pin.mark} />
-            </Box>
-          )}
-        </UnstyledButton>
+        />
       </Popover.Target>
       <Popover.Dropdown
         // Until it's kept open, the mouse goes through to the pins under it.
@@ -379,6 +388,10 @@ function OneMap({ map }: { map: MapView }): ReactElement {
       {size &&
         pins.map((pin: PinView): ReactElement => (
           <Pin key={pin.key} pin={pin} map={size} />
+        ))}
+      {size &&
+        pins.map((pin: PinView): ReactElement => (
+          <PinStar key={pin.key} pin={pin} map={size} />
         ))}
     </Box>
   );
