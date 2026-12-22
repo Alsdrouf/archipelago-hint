@@ -755,17 +755,16 @@ function pinLevel(sections: SectionView[]): Level {
   return LEVEL.None;
 }
 
-/** PopTracker's Highlight.Priority, which packs set from the room's hints. */
-const HIGHLIGHT_PRIORITY: number = 3;
-
-/** A priority star wins over a plain one. Only checks still left count. */
+/**
+ * A priority star wins over a plain one. Only checks still left count. A pack's
+ * Highlight.Priority gives a plain star: most packs set it on every hint for a
+ * progression item, not on the ones that players marked.
+ */
 function pinMark(sections: readonly SectionView[]): PinMark {
   const open: SectionView[] = sections.filter((section: SectionView): boolean => section.left > 0);
   if (
-    open.some(
-      (section: SectionView): boolean =>
-        section.highlight >= HIGHLIGHT_PRIORITY ||
-        section.hints.some((hint: SectionHint): boolean => hint.priority),
+    open.some((section: SectionView): boolean =>
+      section.hints.some((hint: SectionHint): boolean => hint.priority),
     )
   )
     return "priority";
