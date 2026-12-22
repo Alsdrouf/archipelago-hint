@@ -9,13 +9,12 @@ import {
   Logger,
   NotFoundException,
   Param,
-  PayloadTooLargeException,
   Post,
   Put,
   Query,
   Req,
   Res,
-  UnprocessableEntityException,
+  ServiceUnavailableException,
   UseGuards,
   type OnApplicationShutdown,
   type OnModuleInit,
@@ -23,35 +22,45 @@ import {
 import type { Request, Response } from "express";
 import * as z from "zod";
 
-import type { BackupsResponse, LogResponse } from "../contract.js";
+import {
+  YAML_MAX,
+  type BackupsResponse,
+  type LogResponse,
+} from "../contract.js";
 import { InternalGuard } from "../shared/internal.guard.js";
 import { parse } from "../shared/parse.js";
 import { commandBody, roomSettings } from "../shared/room-schemas.js";
+import { Games } from "./games.js";
 import {
   fileName,
-  gameInfo,
   roomId,
+  type CheckedEntry,
   type GameInfo,
+  type Generation,
   type RoomContainer,
   type RoomTarget,
 } from "./protocol.js";
+import { QueueFullError } from "./queue.js";
 import { RoomContainers } from "./room-containers.js";
-import { FileTooLargeError, RoomFiles } from "./room-files.js";
+import { RoomFiles } from "./room-files.js";
 
 const BACKUP_EVERY_MS: number = 60 * 60 * 1000;
 /** Keeps clients that try again and again from starting it each time. */
 const CRASH_PAUSE_MS = 60_000;
+
+const ADDRESS = /^[\w.:[\]-]+$/;
 
 const startBody = z.strictObject({
   settings: roomSettings,
   /** Someone connected, rather than a moderator starting it. */
   isWake: z.boolean(),
 });
-const readResult = z.union([
-  z.object({ game: gameInfo }),
-  z.object({ problem: z.string() }),
-]);
-const address = z.string().regex(/^[\w.:[\]-]+$/);
+const checkBody = z.strictObject({ yaml: z.string().max(YAML_MAX) });
+const generateBody = z.strictObject({
+  address: z.string().regex(ADDRESS),
+  players: z.array(z.string().max(YAML_MAX)).min(1),
+});
+const address = z.string().regex(ADDRESS);
 
 @Controller("rooms")
 @UseGuards(InternalGuard)
@@ -67,6 +76,7 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
   constructor(
     @Inject(RoomFiles) private readonly files: RoomFiles,
     @Inject(RoomContainers) private readonly containers: RoomContainers,
+    @Inject(Games) private readonly games: Games,
   ) {}
 
   onModuleInit(): void {
@@ -128,37 +138,61 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     @Req() request: Request,
   ): Promise<GameInfo> {
     parse(roomId, id);
-    parse(address, roomAddress);
     try {
-      await this.files.create(id, request);
-      const output: string = await this.containers.readGame(id, roomAddress);
-      const result = readResult.safeParse(
-        JSON.parse(output.trim().split("\n").at(-1) || "null"),
-      );
-      if (!result.success) {
-        this.logger.error(`Reading a game printed: ${output.slice(-500)}`);
-        throw new UnprocessableEntityException(
-          "This game is too large to be read.",
-        );
-      }
-      if ("problem" in result.data) {
-        throw new UnprocessableEntityException(result.data.problem);
-      }
-      await this.files.seal(id);
-      return result.data.game;
+      return await this.games.add(id, parse(address, roomAddress), request);
     } catch (error: unknown) {
       await this.files.remove(id);
-      if (error instanceof FileTooLargeError) {
-        throw new PayloadTooLargeException("This file is too large.");
+      throw error;
+    }
+  }
+
+  /** Checks the settings of a player, for one game or more. */
+  @Post(":id/check")
+  @HttpCode(200)
+  async check(
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ): Promise<CheckedEntry[]> {
+    try {
+      return await this.games.check(
+        parse(roomId, id),
+        parse(checkBody, body).yaml,
+      );
+    } catch (error: unknown) {
+      if (error instanceof QueueFullError) {
+        throw new ServiceUnavailableException(
+          "Too many files are being checked. Try again in a minute.",
+        );
       }
       throw error;
     }
+  }
+
+  @Post(":id/generation")
+  @HttpCode(202)
+  generate(@Param("id") id: string, @Body() body: unknown): void {
+    const { address: roomAddress, players } = parse(generateBody, body);
+    this.games.generate(parse(roomId, id), roomAddress, players);
+  }
+
+  @Get(":id/generation")
+  generation(@Param("id") id: string): Generation {
+    const status: Generation | null = this.games.status(parse(roomId, id));
+    if (!status) throw new NotFoundException();
+    return status;
+  }
+
+  @Delete(":id/generation")
+  @HttpCode(204)
+  async forgetGeneration(@Param("id") id: string): Promise<void> {
+    await this.games.forget(parse(roomId, id));
   }
 
   @Delete(":id")
   @HttpCode(204)
   async remove(@Param("id") id: string): Promise<void> {
     parse(roomId, id);
+    await this.games.forget(id);
     await this.inTurn(id, async (): Promise<void> => {
       await this.containers.stop(id);
       await this.files.remove(id);

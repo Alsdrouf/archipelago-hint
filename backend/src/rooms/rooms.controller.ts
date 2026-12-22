@@ -24,7 +24,6 @@ import * as z from "zod";
 
 import { AllowRoles, CurrentAccount } from "../auth/session.guard.js";
 import {
-  ROOM_NAME_MAX,
   ROOM_VIEWS,
   type Account,
   type BackupsResponse,
@@ -38,13 +37,14 @@ import {
 import { fileName } from "../runner/protocol.js";
 import { parse } from "../shared/parse.js";
 import { commandBody, roomSettings } from "../shared/room-schemas.js";
+import { gamesPerPlayer, roomName } from "./room-fields.js";
 import { RoomsService } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
 
-const roomName = z.string().trim().min(1).max(ROOM_NAME_MAX);
 const changeBody: z.ZodType<RoomChange> = z.strictObject({
   name: roomName.optional(),
   isPublic: z.boolean().optional(),
+  gamesPerPlayer: gamesPerPlayer.optional(),
   settings: roomSettings.optional(),
 });
 const stateBody: z.ZodType<RoomStateChange> = z.strictObject({
@@ -175,7 +175,7 @@ export class RoomsController {
     @Param("id") id: string,
     @Query("after") after?: string,
   ): Promise<LogResponse> {
-    await this.rooms.findManaged(account, id);
+    await this.rooms.findManagedGame(account, id);
     return this.runner.log(id, after ?? "");
   }
 
@@ -186,7 +186,7 @@ export class RoomsController {
     @Param("id") id: string,
     @Body() body: unknown,
   ): Promise<void> {
-    await this.rooms.findManaged(account, id);
+    await this.rooms.findManagedGame(account, id);
     await this.runner.command(id, parse(commandBody, body).command);
   }
 
@@ -196,7 +196,7 @@ export class RoomsController {
     @CurrentAccount() account: Account,
     @Param("id") id: string,
   ): Promise<BackupsResponse> {
-    await this.rooms.findManaged(account, id);
+    await this.rooms.findManagedGame(account, id);
     return this.runner.backups(id);
   }
 
@@ -206,7 +206,7 @@ export class RoomsController {
     @CurrentAccount() account: Account,
     @Param("id") id: string,
   ): Promise<void> {
-    await this.rooms.findManaged(account, id);
+    await this.rooms.findManagedGame(account, id);
     await this.runner.backUp(id);
   }
 

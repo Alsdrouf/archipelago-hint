@@ -115,11 +115,11 @@ and then `ws://`. If you serve this app over HTTPS, browsers only allow `wss://`
 The hints, checks and tracker need no account. Accounts are there for the rooms that
 this website hosts. Sign up or in from the top right corner.
 
-| Role        | Can                                                                         |
-| ----------- | --------------------------------------------------------------------------- |
-| `user`      | Open rooms, choose who they play and download their files                   |
-| `moderator` | Also host games, and manage their own rooms and those an admin gives them   |
-| `admin`     | Also manage every room, and change roles, block and delete accounts         |
+| Role        | Can                                                                       |
+| ----------- | ------------------------------------------------------------------------- |
+| `user`      | Open rooms, choose who they play and download their files                 |
+| `moderator` | Also host games, and manage their own rooms and those an admin gives them |
+| `admin`     | Also manage every room, and change roles, block and delete accounts       |
 
 The first admin comes from the `ADMIN_USERNAME` and `ADMIN_PASSWORD` settings, when
 there is no admin yet. Changing them later changes nothing. There are no email
@@ -134,8 +134,15 @@ website works as before and hides everything about accounts.
 
 ## Host a game
 
-Moderators and admins choose "Host a game" under "Rooms" in their account menu, and
-upload the `AP_….zip` that Archipelago generated. Games up to Archipelago 0.6.8 work.
+Moderators and admins choose "Host a game" under "Rooms" in their account menu. They
+either open a lobby, or upload the `AP_….zip` that Archipelago generated. Games up to
+Archipelago 0.6.8 work.
+
+In a lobby, players add the settings of their game as YAML, starting from the usual
+settings of a game or from their own file. The website checks them right away. Once
+everyone is ready, a moderator makes the game, and the room opens with each player in
+their own slot. The moderator chooses how many games one person can add. Most of
+Archipelago's official games work. Some that need a ROM can't be chosen yet.
 
 The room's page has the address for the players' games, their files, and a button that
 opens the hints as one of them. People need its link, unless the room is listed for
@@ -152,7 +159,8 @@ connects. A room that a moderator stopped only starts when they start it.
 
 Each room is a container of its own, with Archipelago's server from `room/`. It has no
 access to the internet, the database or the other parts, and can only write to its own
-progress. Two more servers, both from `backend/`, take care of them:
+progress. Settings are checked and games are made in such
+containers too, without any network. Two more servers, both from `backend/`, take care of them:
 
 - The **runner** starts and stops the containers. It is the only part that controls
   Docker, which amounts to full control of the machine, so nothing but the API can reach it.
@@ -191,20 +199,21 @@ reverse proxy with HTTPS in front. It has to pass on the `Host` header and add t
 visitor's address to `X-Forwarded-For`, which limits how often someone can try
 passwords. Traefik and Caddy do both by themselves. These can be set in the `.env` file:
 
-| Setting             | Default     | Use                                                             |
-| ------------------- | ----------- | --------------------------------------------------------------- |
-| `SITE_URL`          |             | Required. The address people open, such as `https://hints.example.com` |
-| `AUTH_SECRET`       |             | Required. Random text, at least 32 characters                    |
-| `POSTGRES_PASSWORD` |             | Required. Letters and digits, set when the database is first made |
-| `INTERNAL_SECRET`   |             | Required. Other random text, at least 32 characters              |
-| `ROOM_DOMAIN`       | As `SITE_URL` | Where games connect. It must lead straight to this server      |
-| `ROOM_PORTS`        | `28000-28049` | One port for each room, so also how many there can be          |
-| `ROOM_SLEEP_MINUTES` | `120`      | When unused rooms go to sleep. `0` is never                      |
-| `ROOM_MEMORY_MB`    | `512`       | The most memory for one room                                     |
-| `ADMIN_USERNAME`    |             | The first admin                                                 |
-| `ADMIN_PASSWORD`    |             | The first admin's password, at least 10 characters              |
-| `WEB_PORT`          | `3000`      | Port on the server                                              |
-| `WEB_BIND`          | `127.0.0.1` | Set to `0.0.0.0` to allow access from other computers           |
+| Setting               | Default       | Use                                                                    |
+| --------------------- | ------------- | ---------------------------------------------------------------------- |
+| `SITE_URL`            |               | Required. The address people open, such as `https://hints.example.com` |
+| `AUTH_SECRET`         |               | Required. Random text, at least 32 characters                          |
+| `POSTGRES_PASSWORD`   |               | Required. Letters and digits, set when the database is first made      |
+| `INTERNAL_SECRET`     |               | Required. Other random text, at least 32 characters                    |
+| `ROOM_DOMAIN`         | As `SITE_URL` | Where games connect. It must lead straight to this server              |
+| `ROOM_PORTS`          | `28000-28049` | One port for each room, so also how many there can be                  |
+| `ROOM_SLEEP_MINUTES`  | `120`         | When unused rooms go to sleep. `0` is never                            |
+| `ROOM_MEMORY_MB`      | `512`         | The most memory for one room                                           |
+| `GENERATOR_MEMORY_MB` | `2048`        | The most memory for making a game, one at a time                       |
+| `ADMIN_USERNAME`      |               | The first admin                                                        |
+| `ADMIN_PASSWORD`      |               | The first admin's password, at least 10 characters                     |
+| `WEB_PORT`            | `3000`        | Port on the server                                                     |
+| `WEB_BIND`            | `127.0.0.1`   | Set to `0.0.0.0` to allow access from other computers                  |
 
 Open the ports of the rooms in the firewall. They don't go through the reverse proxy, so
 with a service such as Cloudflare in front of the website, set `ROOM_DOMAIN` to a name

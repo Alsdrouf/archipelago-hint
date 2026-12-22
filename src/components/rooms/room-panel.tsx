@@ -18,12 +18,13 @@ import type { ReactElement, ReactNode } from "react";
 import { AccountGate } from "@/components/account-gate";
 import { CopyText } from "@/components/copy-text";
 import { RoomControls } from "@/components/rooms/room-controls";
+import { RoomLobby } from "@/components/rooms/room-lobby";
 import { RoomPlayers } from "@/components/rooms/room-players";
 import { RoomStateBadge } from "@/components/rooms/room-state-badge";
 import { useAccount } from "@/lib/account-store";
 import { useApi, type ApiData } from "@/lib/use-api";
 
-const REFRESH_MS = 5000;
+const REFRESH_MS = 3000;
 
 function Labeled({
   label,
@@ -69,31 +70,42 @@ function Room({ id, account }: { id: string; account: Account }): ReactElement {
             </Title>
             <RoomStateBadge state={room.state} />
           </Group>
-          <Paper withBorder p="lg">
-            <Stack>
-              <Group gap="xl" align="flex-start">
-                <Labeled label="Address for your game">
-                  <CopyText value={`${domain}:${String(room.port)}`} />
-                </Labeled>
-                {room.password !== "" && (
-                  <Labeled label="Password">
-                    <CopyText value={room.password} />
+          {room.lobby !== null ? (
+            <RoomLobby
+              room={room}
+              lobby={room.lobby}
+              account={account}
+              onChange={reload}
+            />
+          ) : (
+            <Paper withBorder p="lg">
+              <Stack>
+                <Group gap="xl" align="flex-start">
+                  <Labeled label="Address for your game">
+                    <CopyText value={`${domain}:${String(room.port)}`} />
                   </Labeled>
-                )}
-                <Labeled label="Archipelago version">
-                  <Text>{room.version}</Text>
-                </Labeled>
-              </Group>
-              <RoomPlayers
-                room={room}
-                account={account}
-                domain={domain}
-                onChange={reload}
-              />
-            </Stack>
-          </Paper>
+                  {room.password !== "" && (
+                    <Labeled label="Password">
+                      <CopyText value={room.password} />
+                    </Labeled>
+                  )}
+                  <Labeled label="Archipelago version">
+                    <Text>{room.version}</Text>
+                  </Labeled>
+                </Group>
+                <RoomPlayers
+                  room={room}
+                  account={account}
+                  domain={domain}
+                  onChange={reload}
+                />
+              </Stack>
+            </Paper>
+          )}
           {room.management !== null && (
             <RoomControls
+              // Other parts, once there is a game.
+              key={room.lobby === null ? "game" : "lobby"}
               room={room}
               management={room.management}
               onChange={reload}

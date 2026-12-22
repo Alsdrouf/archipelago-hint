@@ -5,6 +5,16 @@ import type { ReactElement } from "react";
 type Look = { label: string; color: string; explanation: string };
 
 const LOOKS: Record<RoomState, Look> = {
+  lobby: {
+    label: "Lobby",
+    color: "yellow",
+    explanation: "Players can add their games.",
+  },
+  generating: {
+    label: "Making the game",
+    color: "yellow",
+    explanation: "It opens by itself when it is done.",
+  },
   running: {
     label: "Running",
     color: "green",

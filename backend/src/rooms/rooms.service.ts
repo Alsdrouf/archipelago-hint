@@ -18,7 +18,9 @@ import type {
   Account,
   RoomChange,
   RoomDetails,
+  LobbyEntry,
   RoomFile,
+  RoomLobby,
   RoomPlayer,
   RoomState,
   RoomStateChange,
@@ -119,6 +121,15 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     return room;
   }
 
+  /** For what only makes sense once there is a game. */
+  async findManagedGame(account: Account, id: string): Promise<Room> {
+    const room: Room = await this.findManaged(account, id);
+    if (room.stage !== "game") {
+      throw new ConflictException("This room has no game yet.");
+    }
+    return room;
+  }
+
   private canDelete(account: Account, room: Room): boolean {
     return account.role === "admin" || room.ownerId === account.id;
   }
@@ -153,15 +164,30 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
               .select("roomId")
               .where("userId", "=", account.id),
           ),
+          expression(
+            "room.id",
+            "in",
+            expression
+              .selectFrom("roomEntry")
+              .select("roomId")
+              .where("userId", "=", account.id),
+          ),
         ]),
       );
     }
-    const [rooms, own, containers] = await Promise.all([
+    const [rooms, own, entries, containers] = await Promise.all([
       query.execute(),
       this.database
         .selectFrom("roomPlayer")
         .select(["roomId", "slot"])
         .where("userId", "=", account.id)
+        .execute(),
+      // The players of the rooms that don't have a game yet.
+      this.database
+        .selectFrom("roomEntry")
+        .innerJoin("room", "room.id", "roomEntry.roomId")
+        .select(["roomId", "roomEntry.name", "userId"])
+        .where("stage", "!=", "game")
         .execute(),
       this.runner.list(view === "all"),
     ]);
@@ -169,20 +195,27 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       const container: RoomContainer | undefined = containers.find(
         ({ roomId }: RoomContainer): boolean => roomId === room.id,
       );
+      const inLobby = entries.filter(
+        ({ roomId }): boolean => roomId === room.id,
+      );
+      const ownEntries = inLobby.filter(
+        ({ userId }): boolean => userId === account.id,
+      );
       return {
         id: room.id,
         name: room.name,
         state: this.state(room, container),
         port: room.port,
         owner: room.owner,
-        playerCount: room.game.players.length,
-        ownSlots: room.game.players
-          .filter(({ slot }): boolean =>
+        playerCount: room.game.players.length + inLobby.length,
+        ownSlots: [
+          ...ownEntries,
+          ...room.game.players.filter(({ slot }): boolean =>
             own.some(
               (one): boolean => one.roomId === room.id && one.slot === slot,
             ),
-          )
-          .map(({ name }): string => name),
+          ),
+        ].map(({ name }): string => name),
         createdAt: room.createdAt.toISOString(),
         lastActiveAt: room.lastActiveAt.toISOString(),
         memoryBytes: container?.memoryBytes ?? null,
@@ -191,6 +224,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   private state(room: Room, container: RoomContainer | undefined): RoomState {
+    if (room.stage !== "game") return room.stage;
     if (container?.state === "running") return "running";
     if (!room.enabled) return "stopped";
     return container?.state === "crashed" ? "crashed" : "sleeping";
@@ -222,6 +256,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       ),
       port: room.port,
       password: room.settings.password,
+      lobby: await this.lobby(room, isManager),
       version: game.version,
       players: game.players.map((player): RoomPlayer => {
         const found = players.find(({ slot }): boolean => slot === player.slot);
@@ -252,6 +287,36 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     };
   }
 
+  private async lobby(
+    room: Room,
+    isManager: boolean,
+  ): Promise<RoomLobby | null> {
+    if (room.stage === "game") return null;
+    const entries = await this.database
+      .selectFrom("roomEntry")
+      .innerJoin("user", "user.id", "roomEntry.userId")
+      .select([
+        "roomEntry.id",
+        "roomEntry.name",
+        "game",
+        "isReady",
+        "user.id as userId",
+        "user.displayUsername as username",
+      ])
+      .where("roomId", "=", room.id)
+      .orderBy("roomEntry.id")
+      .execute();
+    return {
+      gamesPerPlayer: room.gamesPerPlayer,
+      entries: entries.map(({ userId, username, ...entry }): LobbyEntry => ({
+        ...entry,
+        account: { id: userId, username },
+      })),
+      problem: room.generation?.problem ?? null,
+      log: isManager ? (room.generation?.log ?? null) : null,
+    };
+  }
+
   private async username(id: string | null): Promise<string | null> {
     if (id === null) return null;
     const user = await this.database
@@ -274,19 +339,33 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
 
   // Making and deleting
 
+  /** Where games connect. */
+  address({ port }: Pick<Room, "port">): string {
+    return `${this.config.rooms.addresses.domain}:${String(port)}`;
+  }
+
+  async createLobby(
+    account: Account,
+    name: string,
+    gamesPerPlayer: number,
+  ): Promise<string> {
+    const id: string = newId();
+    await this.takePort(id, name, account, "lobby", gamesPerPlayer);
+    return id;
+  }
+
   async create(
     account: Account,
     name: string,
     game: Readable,
   ): Promise<string> {
     const id: string = newId();
-    const { addresses } = this.config.rooms;
     // The port is taken first, as the players' files have it in them.
-    const port: number = await this.takePort(id, name, account);
+    const port: number = await this.takePort(id, name, account, "game");
     try {
       const info: GameInfo = await this.runner.create(
         id,
-        `${addresses.domain}:${String(port)}`,
+        this.address({ port }),
         game,
       );
       await this.database
@@ -309,6 +388,8 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     id: string,
     name: string,
     account: Account,
+    stage: "lobby" | "game",
+    gamesPerPlayer = 1,
   ): Promise<number> {
     const { firstPort, lastPort } = this.config.rooms.addresses;
     return this.database.transaction().execute(async (transaction) => {
@@ -351,6 +432,8 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
           port,
           ownerId: account.id,
           enabled: false,
+          stage,
+          gamesPerPlayer,
           game: JSON.stringify(empty),
           settings: JSON.stringify(empty.settings),
         })
@@ -373,14 +456,20 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   async change(
     account: Account,
     id: string,
-    { name, isPublic, settings }: RoomChange,
+    { name, isPublic, gamesPerPlayer, settings }: RoomChange,
   ): Promise<void> {
     await this.findManaged(account, id);
-    if (name === undefined && isPublic === undefined && !settings) return;
+    const isEmpty: boolean =
+      name === undefined &&
+      isPublic === undefined &&
+      gamesPerPlayer === undefined &&
+      !settings;
+    if (isEmpty) return;
     await this.database
       .updateTable("room")
       .set({
         ...(isPublic !== undefined && { isPublic }),
+        ...(gamesPerPlayer !== undefined && { gamesPerPlayer }),
         ...(name !== undefined && { name }),
         ...(settings && { settings: JSON.stringify(settings) }),
       })
@@ -394,7 +483,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     id: string,
     { action }: RoomStateChange,
   ): Promise<void> {
-    const room: Room = await this.findManaged(account, id);
+    const room: Room = await this.findManagedGame(account, id);
     await this.database
       .updateTable("room")
       .set({ enabled: action !== "stop", lastActiveAt: new Date() })
@@ -405,7 +494,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   }
 
   async restore(account: Account, id: string, backup: string): Promise<void> {
-    await this.findManaged(account, id);
+    await this.findManagedGame(account, id);
     const wasRunning: boolean = await this.isRunning(id);
     await this.runner.restore(id, backup);
     if (wasRunning) await this.start(id);

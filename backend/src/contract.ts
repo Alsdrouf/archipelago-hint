@@ -78,6 +78,9 @@ export type RoomSettings = {
 };
 
 export type RoomState =
+  /** Players add their settings, and there is no game yet. */
+  | "lobby"
+  | "generating"
   | "running"
   /** Starts when someone connects. */
   | "sleeping"
@@ -119,6 +122,44 @@ export type RoomSummary = {
   memoryBytes: number | null;
 };
 
+export const GAMES_PER_PLAYER_MAX = 10;
+/** The settings of one game, in characters. */
+export const YAML_MAX = 200_000;
+
+/** The settings that a player added for one game. */
+export type LobbyEntry = {
+  id: number;
+  name: string;
+  game: string;
+  isReady: boolean;
+  account: { id: string; username: string };
+};
+
+export type RoomLobby = {
+  gamesPerPlayer: number;
+  entries: LobbyEntry[];
+  /** Why the last try to generate failed. */
+  problem: string | null;
+  /** What Archipelago printed then. Only for the people who manage the room. */
+  log: string | null;
+};
+
+/** POST /api/rooms/lobby */
+export type NewLobby = { name: string; gamesPerPlayer: number };
+
+/** GET /api/rooms/:id/entries/:entry, and the body to add or replace one. */
+export type EntryYaml = { yaml: string };
+
+/** PUT /api/rooms/:id/ready */
+export type ReadyChange = { isReady: boolean };
+
+/** GET /api/games */
+export type GameChoice = {
+  name: string;
+  /** False when it needs something that this website doesn't have. */
+  isAvailable: boolean;
+};
+
 /** GET /api/rooms/:id */
 export type RoomDetails = {
   id: string;
@@ -126,6 +167,8 @@ export type RoomDetails = {
   state: RoomState;
   port: number;
   password: string;
+  /** Null once there is a game. */
+  lobby: RoomLobby | null;
   version: string;
   players: RoomPlayer[];
   /** Null for everyone who doesn't manage the room. */
@@ -149,6 +192,7 @@ export type RoomManagement = {
 export type RoomChange = {
   name?: string;
   isPublic?: boolean;
+  gamesPerPlayer?: number;
   settings?: RoomSettings;
 };
 

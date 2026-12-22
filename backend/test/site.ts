@@ -123,6 +123,15 @@ export async function newUser(
   return [visitor, await find(username)];
 }
 
+export async function moderator(name: string): Promise<Visitor> {
+  const [visitor, { id }] = await newUser(name);
+  assert.equal(
+    (await admin.send("PATCH", `/users/${id}`, { role: "moderator" })).status,
+    204,
+  );
+  return visitor;
+}
+
 /** Starts the API with an empty database, and signs the admin in. */
 export async function startSite(
   rooms: Partial<Config["rooms"]> = {},

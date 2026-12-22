@@ -36,6 +36,7 @@ export function RoomControls({
   const [sending, setSending] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, remove] = useDisclosure(false);
+  const hasGame: boolean = room.lobby === null;
   const isRunning: boolean = room.state === "running";
 
   async function run(action: Action): Promise<void> {
@@ -71,10 +72,10 @@ export function RoomControls({
             Manage this room
           </Title>
           <Group gap="xs">
-            {!isRunning && button("start", "Start")}
+            {hasGame && !isRunning && button("start", "Start")}
             {isRunning && button("restart", "Restart")}
             {/* A room that sleeps would otherwise wake up again. */}
-            {room.state !== "stopped" && button("stop", "Stop")}
+            {hasGame && room.state !== "stopped" && button("stop", "Stop")}
             {management.canDelete && (
               <Button
                 size="compact-sm"
@@ -88,11 +89,14 @@ export function RoomControls({
           </Group>
         </Group>
         {error !== null && <Alert color="red">{error}</Alert>}
-        <Tabs defaultValue="console" keepMounted={false}>
+        <Tabs
+          defaultValue={hasGame ? "console" : "settings"}
+          keepMounted={false}
+        >
           <Tabs.List mb="md">
-            <Tabs.Tab value="console">Console</Tabs.Tab>
+            {hasGame && <Tabs.Tab value="console">Console</Tabs.Tab>}
             <Tabs.Tab value="settings">Settings</Tabs.Tab>
-            <Tabs.Tab value="backups">Backups</Tabs.Tab>
+            {hasGame && <Tabs.Tab value="backups">Backups</Tabs.Tab>}
             <Tabs.Tab value="managers">Managers</Tabs.Tab>
             {management.otherFiles.length > 0 && (
               <Tabs.Tab value="files">Spoiler and other files</Tabs.Tab>

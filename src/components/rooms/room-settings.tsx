@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  GAMES_PER_PLAYER_MAX,
   ROOM_NAME_MAX,
   ROOM_PASSWORD_MAX,
   type ReleaseMode,
@@ -27,7 +28,18 @@ import { useState, type ReactElement } from "react";
 
 import { callApi, errorMessage } from "@/lib/api";
 
-type Values = RoomSettings & { name: string; isPublic: boolean };
+type Values = RoomSettings & {
+  name: string;
+  isPublic: boolean;
+  gamesPerPlayer: number;
+};
+
+const checkNumber =
+  (min: number, max: number) =>
+  (value: number): string | null =>
+    Number.isInteger(value) && value >= min && value <= max
+      ? null
+      : `Enter a whole number from ${String(min)} to ${String(max)}.`;
 
 type ModeItem<Mode extends string> = ComboboxItem & { value: Mode };
 
@@ -62,12 +74,13 @@ export function RoomSettingsForm({
       ...management.settings,
       name: room.name,
       isPublic: management.isPublic,
+      gamesPerPlayer: room.lobby?.gamesPerPlayer ?? 1,
     },
     validate: {
       name: (value: string): string | null =>
         value.trim() === "" ? "Enter a name." : null,
-      hintCost: (value: number): string | null =>
-        Number.isInteger(value) ? null : "Enter a whole number from 0 to 100.",
+      hintCost: checkNumber(0, 100),
+      gamesPerPlayer: checkNumber(1, GAMES_PER_PLAYER_MAX),
     },
   });
   const settingsChanged: boolean = Object.keys(management.settings).some(
@@ -75,10 +88,11 @@ export function RoomSettingsForm({
   );
 
   async function save(values: Values): Promise<void> {
-    const { name, isPublic, ...settings }: Values = values;
+    const { name, isPublic, gamesPerPlayer, ...settings }: Values = values;
     const change: RoomChange = {
       name,
       isPublic,
+      gamesPerPlayer,
       // The room only has to restart for these.
       ...(settingsChanged && { settings }),
     };
@@ -111,6 +125,15 @@ export function RoomSettingsForm({
           label="List this room for everyone"
           description="Otherwise only people with the link can find it."
         />
+        {room.lobby !== null && (
+          <NumberInput
+            {...form.getInputProps("gamesPerPlayer")}
+            label="Games for each player"
+            min={1}
+            max={GAMES_PER_PLAYER_MAX}
+            allowDecimal={false}
+          />
+        )}
         <TextInput
           {...form.getInputProps("password")}
           label="Password"

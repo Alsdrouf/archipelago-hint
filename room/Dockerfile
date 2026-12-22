@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
-# One room, with the server part of Archipelago (MIT).
+# Two images with Archipelago (MIT):
+# - room, with only its server. Each room runs one.
+# - generator, with all of it. Makes the games.
 
 FROM python:3.13-slim AS source
 ARG ARCHIPELAGO_VERSION=0.6.8
@@ -7,7 +9,37 @@ ADD https://github.com/ArchipelagoMW/Archipelago/archive/refs/tags/${ARCHIPELAGO
 WORKDIR /archipelago
 RUN tar -xzf /source.tar.gz --strip-components=1
 
-FROM python:3.13-slim
+# What the games need to be generated. Some of it has to be compiled.
+FROM python:3.13 AS packages
+WORKDIR /archipelago
+COPY --from=source /archipelago ./
+# Some games use these without saying so.
+RUN python -m venv /packages && /packages/bin/pip install --no-cache-dir \
+  cython requests "setuptools<81"
+# One list at a time, as some have checksums and others can't have them. Without the
+# parts that only talk to running games.
+RUN set -e; for list in requirements.txt worlds/*/requirements.txt; do \
+    grep -vE '^(PyMemoryEditor|Pymem|dolphin-memory-engine|kivy|kivymd)' "$list" > /needed.txt || continue; \
+    /packages/bin/pip install --no-cache-dir --disable-pip-version-check -q -r /needed.txt; \
+  done
+# Makes generating faster.
+RUN /packages/bin/cythonize -i _speedups.pyx
+
+FROM python:3.13-slim AS generator
+WORKDIR /archipelago
+ENV PYTHONUNBUFFERED=1 SKIP_REQUIREMENTS_UPDATE=1 HOME=/tmp \
+  PATH=/packages/bin:$PATH
+COPY --from=packages /packages /packages
+COPY --from=packages /archipelago ./
+COPY generator.py ./
+RUN python -m compileall -q . || true
+# Tries every game, so that players only see the ones that work.
+RUN python generator.py try && rm -rf /tmp/*
+ENV PYTHONDONTWRITEBYTECODE=1
+USER 1000
+CMD ["python", "generator.py", "generate"]
+
+FROM python:3.13-slim AS room
 WORKDIR /archipelago
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 SKIP_REQUIREMENTS_UPDATE=1
 # Only what the server needs, in the versions that Archipelago asks for.

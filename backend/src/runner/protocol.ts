@@ -53,3 +53,19 @@ export const fileName: z.ZodString = z
   .max(255)
   .regex(/^[^/\\\0]+$/)
   .refine((name: string): boolean => name !== "." && name !== "..");
+
+/** The settings of a player that were checked, for one game. */
+export type CheckedEntry = { name: string; game: string; yaml: string };
+
+/** A game that the generator knows. */
+export type CatalogGame = {
+  name: string;
+  isAvailable: boolean;
+  /** The file with its settings. */
+  template: string;
+};
+
+export type Generation =
+  | { state: "waiting" | "running" }
+  | { state: "failed"; problem: string; log: string }
+  | { state: "done"; game: GameInfo };

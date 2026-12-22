@@ -31,6 +31,17 @@ type RoomTable = {
   /** False when a moderator stopped it, so that nobody else can wake it. */
   enabled: boolean;
   isPublic: Generated<boolean>;
+  /** The game is empty until the last one. */
+  stage: Generated<"lobby" | "generating" | "game">;
+  gamesPerPlayer: Generated<number>;
+  /** Null when nobody tried to make the game yet. */
+  generation: JSONColumnType<{
+    /** Whose games they are, in order. */
+    userIds: string[];
+    /** Why it failed, and what Archipelago printed. */
+    problem: string | null;
+    log: string | null;
+  }> | null;
   game: JSONColumnType<GameInfo>;
   settings: JSONColumnType<RoomSettings>;
   createdAt: Generated<Date>;
@@ -43,11 +54,23 @@ type RoomModeratorTable = { roomId: string; userId: string };
 /** Which account plays which slot. */
 type RoomPlayerTable = { roomId: string; slot: number; userId: string };
 
+/** The settings of one game that a player added in a lobby. */
+type RoomEntryTable = {
+  id: Generated<number>;
+  roomId: string;
+  userId: string;
+  name: string;
+  game: string;
+  yaml: string;
+  isReady: Generated<boolean>;
+};
+
 export type Database = {
   user: UserTable;
   room: RoomTable;
   roomModerator: RoomModeratorTable;
   roomPlayer: RoomPlayerTable;
+  roomEntry: RoomEntryTable;
 };
 
 /** NestJS can't inject by type here, as Kysely's is generic. */

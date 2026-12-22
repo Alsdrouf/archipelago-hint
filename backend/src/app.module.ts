@@ -9,6 +9,8 @@ import { CONFIG, type Config } from "./config.js";
 import { DATABASE, type Database } from "./database/database.js";
 import { HealthController } from "./health.controller.js";
 import { GatewayController } from "./rooms/gateway.controller.js";
+import { LobbyController } from "./rooms/lobby.controller.js";
+import { LobbyService } from "./rooms/lobby.service.js";
 import { RoomsController } from "./rooms/rooms.controller.js";
 import { RoomsService } from "./rooms/rooms.service.js";
 import { RunnerClient } from "./rooms/runner-client.js";
@@ -29,6 +31,7 @@ export class AppModule {
         AccountController,
         GatewayController,
         HealthController,
+        LobbyController,
         RoomsController,
         UsersController,
       ],
@@ -38,6 +41,7 @@ export class AppModule {
         { provide: AUTH, useValue: auth },
         { provide: INTERNAL_SECRET, useValue: config.rooms.secret },
         { provide: APP_GUARD, useClass: SessionGuard },
+        LobbyService,
         RoomsService,
         RunnerClient,
         UsersService,

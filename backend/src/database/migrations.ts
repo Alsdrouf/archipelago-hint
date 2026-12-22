@@ -55,6 +55,42 @@ const MIGRATIONS: Record<string, Migration> = {
         .execute();
     },
   },
+  "002-lobbies": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .alterTable("room")
+        // Every room so far has a game.
+        .addColumn("stage", "text", (column) =>
+          column.notNull().defaultTo("game"),
+        )
+        .addColumn("gamesPerPlayer", "integer", (column) =>
+          column.notNull().defaultTo(1),
+        )
+        .addColumn("generation", "jsonb")
+        .execute();
+      await database.schema
+        .createTable("roomEntry")
+        .addColumn("id", "serial", (column) => column.primaryKey())
+        .addColumn("roomId", "text", (column) =>
+          column.notNull().references("room.id").onDelete("cascade"),
+        )
+        .addColumn("userId", "text", (column) =>
+          column.notNull().references("user.id").onDelete("cascade"),
+        )
+        .addColumn("name", "text", (column) => column.notNull())
+        .addColumn("game", "text", (column) => column.notNull())
+        .addColumn("yaml", "text", (column) => column.notNull())
+        .addColumn("isReady", "boolean", (column) =>
+          column.notNull().defaultTo(false),
+        )
+        .execute();
+      await database.schema
+        .createIndex("roomEntry_roomId")
+        .on("roomEntry")
+        .column("roomId")
+        .execute();
+    },
+  },
 };
 
 const provider: MigrationProvider = {

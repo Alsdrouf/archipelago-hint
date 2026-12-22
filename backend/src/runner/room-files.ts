@@ -7,6 +7,7 @@ import {
   readdir,
   rename,
   rm,
+  rmdir,
   stat,
   type FileHandle,
 } from "node:fs/promises";
@@ -71,6 +72,7 @@ export class RoomFiles {
   }
 
   async create(roomId: string, game: Readable): Promise<void> {
+    await this.removeGame(roomId);
     await mkdir(this.path(roomId, "backups"), { recursive: true });
     for (const name of ["game", "save"]) {
       await mkdir(this.path(roomId, name));
@@ -92,6 +94,10 @@ export class RoomFiles {
     await pipeline(game, limit, file.createWriteStream());
   }
 
+  async removeGame(roomId: string): Promise<void> {
+    for (const name of ["game", "save"]) await this.remove(roomId, name);
+  }
+
   /** After reading the game, its files never change again. */
   async seal(roomId: string): Promise<void> {
     const files: string = this.path(roomId, "game", "files");
@@ -103,18 +109,65 @@ export class RoomFiles {
     }
   }
 
-  async remove(roomId: string): Promise<void> {
-    await rm(this.path(roomId), { recursive: true, force: true });
+  /** Everything of a room, or only one of its folders. */
+  async remove(roomId: string, ...parts: string[]): Promise<void> {
+    await rm(this.path(roomId, ...parts), { recursive: true, force: true });
+  }
+
+  async removeIfEmpty(roomId: string): Promise<void> {
+    try {
+      await rmdir(this.path(roomId));
+    } catch {
+      // It has files, or is gone.
+    }
+  }
+
+  /** Makes an empty folder. The containers can only write to it if asked. */
+  async makeFolder(
+    roomId: string,
+    name: string,
+    isWritable: boolean,
+  ): Promise<void> {
+    await this.remove(roomId, name);
+    await mkdir(this.path(roomId, name), { recursive: true });
+    if (isWritable) {
+      await chown(this.path(roomId, name), ROOM_USER, ROOM_USER);
+    }
+  }
+
+  writeText(
+    roomId: string,
+    folder: string,
+    name: string,
+    text: string,
+  ): Promise<void> {
+    return this.write(this.path(roomId, folder, name), Buffer.from(text));
+  }
+
+  /** Null when there is no such file. */
+  readFile(
+    roomId: string,
+    folder: string,
+    name: string,
+  ): Promise<Buffer | null> {
+    return readIfThere(this.path(roomId, folder, name));
   }
 
   /** A file of a player. Null when there is none with this name. */
-  async openGameFile(
+  openGameFile(
     roomId: string,
     name: string,
   ): Promise<{ stream: Readable; size: number } | null> {
+    return this.openFile(roomId, "game", "files", name);
+  }
+
+  async openFile(
+    roomId: string,
+    ...parts: string[]
+  ): Promise<{ stream: Readable; size: number } | null> {
     let file: FileHandle;
     try {
-      file = await openPlain(this.path(roomId, "game", "files", name));
+      file = await openPlain(this.path(roomId, ...parts));
     } catch (error: unknown) {
       if (isMissing(error)) return null;
       throw error;

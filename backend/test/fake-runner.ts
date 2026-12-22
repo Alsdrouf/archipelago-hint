@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+
+import type {
+  CatalogGame,
+  GameInfo,
+  Generation,
+} from "../src/runner/protocol.js";
+import { config } from "./site.js";
+
+export const GAME: GameInfo = {
+  seed: "1",
+  version: "0.6.8",
+  players: [
+    { slot: 1, name: "Alice", game: "VVVVVV" },
+    { slot: 2, name: "Bob", game: "Factorio" },
+  ],
+  files: [
+    { name: "AP-1-P2-Bob.zip", slot: 2, isSpoiler: false, size: 4 },
+    { name: "AP_1_Spoiler.txt", slot: null, isSpoiler: true, size: 4 },
+  ],
+  settings: {
+    password: "",
+    hintCost: 10,
+    releaseMode: "auto",
+    collectMode: "auto",
+    remainingMode: "goal",
+  },
+};
+
+const GAMES: CatalogGame[] = [
+  { name: "VVVVVV", isAvailable: true, template: "0.yaml" },
+  { name: "Zelda", isAvailable: false, template: "1.yaml" },
+];
+
+/** What it says about the games that are being made. */
+export const generations: Map<string, Generation> = new Map<
+  string,
+  Generation
+>();
+/** The settings of each game that it was asked to make. */
+export const generated: string[][] = [];
+
+/** Stands in for the runner, which needs Docker. */
+export const running: Set<string> = new Set<string>();
+const runner: Server = createServer((request, response): void => {
+  assert.equal(request.headers.authorization, `Bearer ${config.rooms.secret}`);
+  const [, kind, id = "", action = ""] = (request.url ?? "").split(/[/?]/);
+  const answer = (status: number, body?: unknown): void => {
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(body === undefined ? "" : JSON.stringify(body));
+  };
+  let body = "";
+  request.on("data", (part: Buffer): void => {
+    body += part.toString();
+  });
+  request.on("end", (): void => {
+    if (kind === "games") {
+      answer(200, id === "template" ? { yaml: "name: Player" } : GAMES);
+    } else if (action === "check") {
+      // The "YAML" of these tests is names with commas.
+      const { yaml } = JSON.parse(body) as { yaml: string };
+      if (yaml === "bad") answer(422, { message: "This isn't valid YAML." });
+      else {
+        answer(
+          200,
+          yaml.split(",").map((name) => ({ name, game: "VVVVVV", yaml: name })),
+        );
+      }
+    } else if (action === "generation") {
+      if (request.method === "GET") {
+        const status = generations.get(id);
+        answer(status ? 200 : 404, status ?? {});
+      } else if (request.method === "DELETE") {
+        generations.delete(id);
+        answer(204);
+      } else {
+        generations.set(id, { state: "running" });
+        generated.push((JSON.parse(body) as { players: string[] }).players);
+        answer(202);
+      }
+    } else if (id === "" || id.startsWith("memory")) {
+      answer(
+        200,
+        [...running].map((roomId: string) => ({
+          roomId,
+          state: "running",
+          memoryBytes: 1,
+        })),
+      );
+    } else if (action === "game") answer(200, GAME);
+    else if (action === "log") answer(200, { lines: [] });
+    else if (action === "backups") answer(200, { backups: [] });
+    else if (action === "files") answer(200, "data");
+    else if (action === "start") {
+      running.add(id);
+      answer(200, { host: `room-${id}`, port: 38281 });
+    } else {
+      if (action === "stop" || request.method === "DELETE") running.delete(id);
+      answer(204);
+    }
+  });
+});
+
+/** Returns its address. */
+export async function startRunner(): Promise<string> {
+  await new Promise<void>((resolve): void => {
+    runner.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = runner.address() as AddressInfo;
+  return `http://127.0.0.1:${String(port)}`;
+}
+
+export function stopRunner(): void {
+  runner.close();
+}

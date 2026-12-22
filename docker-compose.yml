@@ -42,6 +42,8 @@ services:
       ROOMS_VOLUME: ${COMPOSE_PROJECT_NAME}-rooms
       ROOMS_NETWORK: ${COMPOSE_PROJECT_NAME}-rooms
       ROOM_PREFIX: ${COMPOSE_PROJECT_NAME}-room-
+      GENERATOR_IMAGE: archipelago-hint-generator
+      GENERATOR_MEMORY_MB: ${GENERATOR_MEMORY_MB:-2048}
       ROOM_MEMORY_MB: ${ROOM_MEMORY_MB:-512}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -50,6 +52,8 @@ services:
       - control
     depends_on:
       room:
+        condition: service_completed_successfully
+      generator:
         condition: service_completed_successfully
     init: true
     restart: unless-stopped
@@ -74,7 +78,18 @@ services:
   # Only makes the image that the runner uses for every room.
   room:
     image: archipelago-hint-room
-    build: ./room
+    build:
+      context: room
+      target: room
+    command: ["true"]
+    network_mode: none
+
+  # Only makes the image that the runner makes games with.
+  generator:
+    image: archipelago-hint-generator
+    build:
+      context: room
+      target: generator
     command: ["true"]
     network_mode: none
 

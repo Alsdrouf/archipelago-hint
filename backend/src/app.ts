@@ -34,7 +34,7 @@ export async function startApp(config: Config): Promise<RunningApp> {
   app.disable("x-powered-by");
   app.setGlobalPrefix("api", { exclude: ["internal/*path"] });
   app.use("/api", requireOwnOrigin(config.siteOrigin));
-  app.use(json({ limit: "64kb" }));
+  app.use(json({ limit: "1mb" }));
   app
     .getHttpAdapter()
     .getInstance()

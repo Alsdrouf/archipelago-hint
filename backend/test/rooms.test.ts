@@ -1,72 +1,18 @@
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 
 import type { RoomDetails, RoomSummary } from "../src/contract.js";
-import type { GameInfo } from "../src/runner/protocol.js";
+import { GAME, running, startRunner, stopRunner } from "./fake-runner.js";
 import {
   admin,
   apiUrl,
   config,
+  moderator,
   newUser,
   startSite,
   stopSite,
   type Visitor,
 } from "./site.js";
-
-const GAME: GameInfo = {
-  seed: "1",
-  version: "0.6.8",
-  players: [
-    { slot: 1, name: "Alice", game: "VVVVVV" },
-    { slot: 2, name: "Bob", game: "Factorio" },
-  ],
-  files: [
-    { name: "AP-1-P2-Bob.zip", slot: 2, isSpoiler: false, size: 4 },
-    { name: "AP_1_Spoiler.txt", slot: null, isSpoiler: true, size: 4 },
-  ],
-  settings: {
-    password: "",
-    hintCost: 10,
-    releaseMode: "auto",
-    collectMode: "auto",
-    remainingMode: "goal",
-  },
-};
-
-/** Stands in for the runner, which needs Docker. */
-const running: Set<string> = new Set<string>();
-const runner: Server = createServer((request, response): void => {
-  assert.equal(request.headers.authorization, `Bearer ${config.rooms.secret}`);
-  const [, , id = "", action = ""] = (request.url ?? "").split(/[/?]/);
-  const answer = (status: number, body?: unknown): void => {
-    response.writeHead(status, { "content-type": "application/json" });
-    response.end(body === undefined ? "" : JSON.stringify(body));
-  };
-  request.resume().on("end", (): void => {
-    if (id === "" || id.startsWith("memory")) {
-      answer(
-        200,
-        [...running].map((roomId: string) => ({
-          roomId,
-          state: "running",
-          memoryBytes: 1,
-        })),
-      );
-    } else if (action === "game") answer(200, GAME);
-    else if (action === "log") answer(200, { lines: [] });
-    else if (action === "backups") answer(200, { backups: [] });
-    else if (action === "files") answer(200, "data");
-    else if (action === "start") {
-      running.add(id);
-      answer(200, { host: `room-${id}`, port: 38281 });
-    } else {
-      if (action === "stop" || request.method === "DELETE") running.delete(id);
-      answer(204);
-    }
-  });
-});
 
 const asGateway = (
   path: string,
@@ -82,15 +28,6 @@ const asGateway = (
     body: JSON.stringify(body),
   });
 
-async function moderator(name: string): Promise<Visitor> {
-  const [visitor, { id }] = await newUser(name);
-  assert.equal(
-    (await admin.send("PATCH", `/users/${id}`, { role: "moderator" })).status,
-    204,
-  );
-  return visitor;
-}
-
 async function createRoom(visitor: Visitor, name: string): Promise<string> {
   const response: Response = await visitor.send("POST", `/rooms?name=${name}`);
   assert.equal(response.status, 201);
@@ -104,11 +41,7 @@ await describe("rooms", () => {
   let id: string;
 
   before(async (): Promise<void> => {
-    await new Promise<void>((resolve): void => {
-      runner.listen(0, "127.0.0.1", resolve);
-    });
-    const { port } = runner.address() as AddressInfo;
-    await startSite({ runnerUrl: `http://127.0.0.1:${String(port)}` });
+    await startSite({ runnerUrl: await startRunner() });
     host = await moderator("Host");
     other = await moderator("Other");
     [player] = await newUser("Player");
@@ -117,7 +50,7 @@ await describe("rooms", () => {
 
   after(async (): Promise<void> => {
     await stopSite();
-    runner.close();
+    stopRunner();
   });
 
   void test("only moderators and admins create rooms", async () => {

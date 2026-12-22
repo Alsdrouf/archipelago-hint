@@ -10,10 +10,22 @@ const INSTALLATION_LABEL = "archipelago-hint.installation";
 const ROOM_PORT = 38281;
 /** Archipelago saves the game first. It normally takes under a second. */
 const STOP_SECONDS = 30;
-const READ_TIMEOUT_MS = 60_000;
 const LOG_LINES = 500;
 /** How a container ends when it, or Docker itself, is stopped. */
 const NORMAL_EXITS: readonly number[] = [0, 137, 143, 255];
+
+/** A folder of the rooms' volume. */
+type Mount = { target: string; subpath: string; readOnly: boolean };
+
+type Task = {
+  /** Only one with this name runs. */
+  name: string;
+  image: string;
+  command: string[];
+  mounts: Mount[];
+  memoryMb: number;
+  timeoutMs: number;
+};
 
 function hasStatus(error: unknown, ...codes: number[]): boolean {
   return (
@@ -49,20 +61,24 @@ export class RoomContainers {
     return this.docker.getContainer(this.name(roomId));
   }
 
-  /** What every container of a room may do, which is as little as possible. */
+  /** What every container may do, which is as little as possible. */
   private locked(
-    mounts: { target: string; subpath: string; readOnly: boolean }[],
+    mounts: Mount[],
     networkMode: string,
+    memoryMb: number,
   ): Docker.HostConfig {
     return {
       NetworkMode: networkMode,
       ReadonlyRootfs: true,
-      Tmpfs: { "/tmp": "size=64m" },
+      // It counts as memory.
+      Tmpfs: {
+        "/tmp": `size=${String(Math.max(64, Math.floor(memoryMb / 4)))}m`,
+      },
       CapDrop: ["ALL"],
       SecurityOpt: ["no-new-privileges:true"],
-      Memory: this.config.memoryMb * 1024 * 1024,
+      Memory: memoryMb * 1024 * 1024,
       // The same as the memory, so that it can't use swap.
-      MemorySwap: this.config.memoryMb * 1024 * 1024,
+      MemorySwap: memoryMb * 1024 * 1024,
       NanoCpus: 1e9,
       PidsLimit: 64,
       LogConfig: {
@@ -70,7 +86,7 @@ export class RoomContainers {
         Config: { "max-size": "5m", "max-file": "2" },
       },
       Mounts: mounts.map(
-        ({ target, subpath, readOnly }): Docker.MountSettings => ({
+        ({ target, subpath, readOnly }: Mount): Docker.MountSettings => ({
           Type: "volume",
           Source: this.config.volume,
           Target: target,
@@ -86,29 +102,52 @@ export class RoomContainers {
     };
   }
 
-  /** Runs read_game.py on an uploaded game. Returns what it printed. */
-  async readGame(roomId: string, address: string): Promise<string> {
-    const container: Docker.Container = await this.docker.createContainer({
-      name: `${this.name(roomId)}-read`,
-      Image: this.config.image,
-      Cmd: ["python", "read_game.py", address],
+  /** Runs a program without a network until it ends. Returns what it printed. */
+  async runOnce({
+    name,
+    image,
+    command,
+    mounts,
+    memoryMb,
+    timeoutMs,
+  }: Task): Promise<string> {
+    const container: Docker.Container = this.get(name);
+    // What is left when the runner itself stopped.
+    await settle(container.remove({ force: true }));
+    await this.docker.createContainer({
+      name: this.name(name),
+      Image: image,
+      Cmd: command,
       Labels: { [INSTALLATION_LABEL]: this.config.prefix },
-      HostConfig: this.locked(
-        [{ target: "/game", subpath: `${roomId}/game`, readOnly: false }],
-        "none",
-      ),
+      HostConfig: this.locked(mounts, "none", memoryMb),
     });
+    let timer: NodeJS.Timeout | undefined;
     try {
       await container.start();
-      const timer: NodeJS.Timeout = setTimeout((): void => {
-        void settle(container.kill());
-      }, READ_TIMEOUT_MS);
+      timer = setTimeout((): void => void this.kill(name), timeoutMs);
       await container.wait();
-      clearTimeout(timer);
       return (await this.readLog(container, { stdout: true })).stdout;
     } finally {
+      clearTimeout(timer);
       await settle(container.remove({ force: true }));
     }
+  }
+
+  /** Ends a program that runs once. */
+  async kill(name: string): Promise<void> {
+    await settle(this.get(name).kill());
+  }
+
+  /** Runs read_game.py on an uploaded game. Returns what it printed. */
+  readGame(roomId: string, address: string): Promise<string> {
+    return this.runOnce({
+      name: `${roomId}-read`,
+      image: this.config.image,
+      command: ["python", "read_game.py", address],
+      mounts: [{ target: "/game", subpath: `${roomId}/game`, readOnly: false }],
+      memoryMb: this.config.memoryMb,
+      timeoutMs: 60_000,
+    });
   }
 
   /** Does nothing when it already runs. */
@@ -133,6 +172,7 @@ export class RoomContainers {
           { target: "/save", subpath: `${roomId}/save`, readOnly: false },
         ],
         this.config.network,
+        this.config.memoryMb,
       ),
     });
     await container.start();

@@ -66,6 +66,11 @@ jobs:
           - name: room
             context: room
             suffix: -room
+            target: room
+          - name: generator
+            context: room
+            suffix: -generator
+            target: generator
     steps:
       - uses: actions/checkout@v7
 
@@ -93,6 +98,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

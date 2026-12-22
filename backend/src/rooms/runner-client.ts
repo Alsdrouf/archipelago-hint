@@ -6,11 +6,15 @@ import * as z from "zod";
 import { CONFIG, type Config } from "../config.js";
 import type {
   BackupsResponse,
+  EntryYaml,
   LogResponse,
   RoomSettings,
 } from "../contract.js";
 import type {
+  CatalogGame,
+  CheckedEntry,
   GameInfo,
+  Generation,
   RoomContainer,
   RoomTarget,
 } from "../runner/protocol.js";
@@ -56,7 +60,7 @@ export class RunnerClient {
       await response.json().catch((): null => null),
     );
     // Its own errors, such as a wrong secret, say nothing to the visitor.
-    const isForVisitor: boolean = [404, 409, 413, 422].includes(
+    const isForVisitor: boolean = [404, 409, 413, 422, 503].includes(
       response.status,
     );
     throw new HttpException(
@@ -90,6 +94,36 @@ export class RunnerClient {
 
   async remove(id: string): Promise<void> {
     await this.send("DELETE", `/rooms/${id}`);
+  }
+
+  games(): Promise<CatalogGame[]> {
+    return this.ask("GET", "/games");
+  }
+
+  template(name: string): Promise<EntryYaml> {
+    return this.ask("GET", `/games/template?name=${encodeURIComponent(name)}`);
+  }
+
+  check(id: string, yaml: string): Promise<CheckedEntry[]> {
+    return this.ask("POST", `/rooms/${id}/check`, { json: { yaml } });
+  }
+
+  async generate(
+    id: string,
+    address: string,
+    players: string[],
+  ): Promise<void> {
+    await this.send("POST", `/rooms/${id}/generation`, {
+      json: { address, players },
+    });
+  }
+
+  generation(id: string): Promise<Generation> {
+    return this.ask("GET", `/rooms/${id}/generation`);
+  }
+
+  async forgetGeneration(id: string): Promise<void> {
+    await this.send("DELETE", `/rooms/${id}/generation`);
   }
 
   start(
