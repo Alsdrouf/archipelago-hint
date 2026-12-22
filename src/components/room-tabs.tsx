@@ -8,11 +8,12 @@ import { useEffect, type ReactElement } from "react";
 import { ChecksPanel } from "@/components/checks-panel";
 import { HintsPanel } from "@/components/hints-panel";
 import { ItemsPanel } from "@/components/items-panel";
+import { TrackerPanel } from "@/components/tracker/tracker-panel";
 import { keepSettingsOnBack, openPath } from "@/lib/address";
 
-const TABS: readonly string[] = ["hints", "checks", "items"];
+const TABS: readonly string[] = ["hints", "checks", "items", "tracker"];
 
-/** The room's hints, and the player's checks and items, each with a search. */
+/** The room's hints, the player's checks and items, and a PopTracker pack. */
 export function RoomTabs({ client }: { client: Client }): ReactElement {
   const path: string = usePathname().slice(1);
   useEffect(keepSettingsOnBack, []);
@@ -34,6 +35,7 @@ export function RoomTabs({ client }: { client: Client }): ReactElement {
             Checks ({client.players.self.game})
           </Tabs.Tab>
           <Tabs.Tab value="items">Items</Tabs.Tab>
+          <Tabs.Tab value="tracker">Tracker</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="hints" pt="md">
           <HintsPanel client={client} />
@@ -43,6 +45,9 @@ export function RoomTabs({ client }: { client: Client }): ReactElement {
         </Tabs.Panel>
         <Tabs.Panel value="items" pt="md">
           <ItemsPanel client={client} />
+        </Tabs.Panel>
+        <Tabs.Panel value="tracker" pt="md">
+          <TrackerPanel client={client} />
         </Tabs.Panel>
       </Tabs>
     </Paper>

@@ -61,6 +61,26 @@ opens its hint, or asks for one. It has the same search, plus `isHinted`, and it
 The items tab lists what you received, newest first or added up, and can be searched
 with `type`, `from`, `item` and `location`.
 
+### Tracker
+
+The tracker tab opens a [PopTracker](https://github.com/black-sliver/PopTracker)
+pack's zip for your game (pick it, or drop it on the tab) and shows its layout: items, maps, and each location in
+green (reachable), orange (partly), yellow (sequence break), blue (can be looked
+at), red (not reachable) or grey (done). It follows your items and checks from the
+room, as PopTracker's Archipelago tracking does. Click an item to go forward and
+right click to go back, for things the room doesn't track. A star marks locations
+that hold a hint not found yet, and the location's popup says which item and for whom.
+This works for packs that list their locations in `LOCATION_MAPPING`, as most
+Archipelago packs do, and also shows locations that a pack highlights itself. The pack is kept in your
+browser (IndexedDB), one per game, and is never uploaded.
+
+Packs run their own Lua scripts. They run in a web worker with
+[wasmoon](https://github.com/ceifa/wasmoon), so they can't reach the page, the
+connection or the saved password, but only open packs you trust. Most of
+PopTracker's pack interface is there. Not supported yet: game memory and UAT
+tracking (the room does that job here), pinned locations, marking checks by hand,
+and sending checks for manual games.
+
 The open tab, the searches and the views are kept in the page's address, so they
 survive a refresh and can be bookmarked. Room details are never put in it.
 
