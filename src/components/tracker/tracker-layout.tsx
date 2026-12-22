@@ -15,10 +15,13 @@ import type { JsonObject, JsonValue } from "@/lib/poptracker/types";
 /** Layout references can loop; deeper than this is surely one. */
 const MAX_DEPTH: number = 40;
 
-/** The layouts that PopTracker can show as the whole tracker, in its order. */
+/**
+ * The layouts that PopTracker can show as the whole tracker. The first one a
+ * pack has is shown at first: horizontal gives the map the full width.
+ */
 export const ROOT_LAYOUTS: readonly string[] = [
-  "tracker_default",
   "tracker_horizontal",
+  "tracker_default",
   "tracker_vertical",
   "tracker_broadcast",
 ];
@@ -89,7 +92,11 @@ function ItemGrid({ node }: { node: JsonObject }): ReactElement {
   );
 }
 
-/** PopTracker's dock: each child takes a side, and the last fills the rest. */
+/**
+ * PopTracker's dock: each child takes a side, and the last fills the rest. No
+ * child gets narrower than its content, or its items would spill over the next
+ * one. Maps have no such width, so they still shrink to fit.
+ */
 function Dock({ items, depth }: { items: JsonValue[]; depth: number }): ReactElement | null {
   const [first, ...rest] = items;
   if (first === undefined) return null;
@@ -103,10 +110,10 @@ function Dock({ items, depth }: { items: JsonValue[]; depth: number }): ReactEle
       gap="sm"
       align="flex-start"
     >
-      <Box style={{ flex: "none", maxWidth: "100%" }}>
+      <Box style={{ flex: "none", maxWidth: "100%", minWidth: "min-content" }}>
         <LayoutNode node={first} depth={depth} />
       </Box>
-      <Box style={{ flex: "1 1 auto", minWidth: 0, width: isRow ? undefined : "100%" }}>
+      <Box style={{ flex: "1 1 auto", minWidth: "min-content", width: isRow ? undefined : "100%" }}>
         <Dock items={rest} depth={depth} />
       </Box>
     </Flex>
