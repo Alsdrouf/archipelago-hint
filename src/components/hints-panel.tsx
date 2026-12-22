@@ -56,8 +56,8 @@ export function HintsPanel({ client }: { client: Client }): ReactElement {
     [linked, applied],
   );
   const count = (state: HintState): number =>
-    linked.filter((hint: LinkedHint): boolean => hint.state === state).length;
-  const wantedCount: number = linked.filter(
+    shown.filter((hint: LinkedHint): boolean => hint.state === state).length;
+  const wantedCount: number = shown.filter(
     (hint: LinkedHint): boolean => hint.wantedBy.length > 0,
   ).length;
   const edit = (hint: LinkedHint): void => setEditedId(hint.id);
