@@ -1,40 +1,26 @@
 "use client";
 
 import type { ManagedUser, ResetPasswordResponse, Role } from "@api/contract";
-import {
-  Alert,
-  Button,
-  Code,
-  CopyButton,
-  Group,
-  Modal,
-  Stack,
-  Text,
-} from "@mantine/core";
+import { Button, Group, Modal, Stack, Text } from "@mantine/core";
 import { useState, type ReactElement } from "react";
 
-import { callApi, errorMessage } from "@/lib/api";
+import { ConfirmModal, type Confirmation } from "@/components/confirm-modal";
+import { CopyText } from "@/components/copy-text";
+import { callApi } from "@/lib/api";
 
 export type UserAction =
   | { kind: "role"; user: ManagedUser; role: Role }
   | { kind: "block" | "unblock" | "reset" | "delete"; user: ManagedUser };
 
-type Description = {
-  title: string;
-  text: string;
-  button: string;
-  isRisky: boolean;
-};
-
 const ROLE_RIGHTS: Record<Role, string> = {
   user: "Users can only manage their own account.",
   moderator:
-    "Moderators will be able to create and manage rooms, once this site can host them.",
+    "Moderators can host games, and manage their own rooms and those an admin gives them.",
   admin:
     "Admins can manage every account, including yours. Only do this for someone you trust.",
 };
 
-function describe(action: UserAction): Description {
+function describe(action: UserAction): Confirmation {
   const name: string = action.user.username;
   switch (action.kind) {
     case "role":
@@ -113,73 +99,43 @@ export function UserActionModal({
   onClose,
   onDone,
 }: UserActionModalProps): ReactElement {
-  const [sending, setSending] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState<string | null>(null);
-  const { title, text, button, isRisky }: Description = describe(action);
 
   async function confirm(): Promise<void> {
-    setSending(true);
-    setError(null);
-    try {
-      const newPassword: string | null = await run(action);
-      onDone();
-      if (newPassword === null) onClose();
-      else setPassword(newPassword);
-    } catch (failure: unknown) {
-      setError(errorMessage(failure));
-    } finally {
-      setSending(false);
-    }
+    const newPassword: string | null = await run(action);
+    onDone();
+    setPassword(newPassword);
   }
 
+  if (password === null) {
+    return (
+      <ConfirmModal
+        confirmation={describe(action)}
+        onConfirm={confirm}
+        // The new password still has to be shown.
+        onClose={(isDone: boolean): void => {
+          if (!isDone || action.kind !== "reset") onClose();
+        }}
+      />
+    );
+  }
   return (
     <Modal
       opened
       onClose={onClose}
       // The password can't be shown again, so a stray click must not hide it.
-      closeOnClickOutside={password === null}
-      title={
-        password === null ? title : `New password of ${action.user.username}`
-      }
+      closeOnClickOutside={false}
+      title={`New password of ${action.user.username}`}
     >
-      {password === null ? (
-        <Stack>
-          <Text size="sm">{text}</Text>
-          {error !== null && <Alert color="red">{error}</Alert>}
-          <Group justify="flex-end">
-            <Button variant="default" onClick={onClose} disabled={sending}>
-              Cancel
-            </Button>
-            <Button
-              {...(isRisky && { color: "red" })}
-              loading={sending}
-              onClick={(): void => void confirm()}
-            >
-              {button}
-            </Button>
-          </Group>
-        </Stack>
-      ) : (
-        <Stack>
-          <Group>
-            <Code fz="md">{password}</Code>
-            <CopyButton value={password}>
-              {({ copied, copy }): ReactElement => (
-                <Button size="compact-sm" variant="default" onClick={copy}>
-                  {copied ? "Copied" : "Copy"}
-                </Button>
-              )}
-            </CopyButton>
-          </Group>
-          <Text size="sm">
-            It is only shown now. Ask them to change it after signing in.
-          </Text>
-          <Group justify="flex-end">
-            <Button onClick={onClose}>Done</Button>
-          </Group>
-        </Stack>
-      )}
+      <Stack>
+        <CopyText value={password} />
+        <Text size="sm">
+          It is only shown now. Ask them to change it after signing in.
+        </Text>
+        <Group justify="flex-end">
+          <Button onClick={onClose}>Done</Button>
+        </Group>
+      </Stack>
     </Modal>
   );
 }

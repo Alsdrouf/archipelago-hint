@@ -11,6 +11,8 @@ import { AUTH_PATHS, createAuth, migrateAuth, type Auth } from "./auth/auth.js";
 import { requireOwnOrigin } from "./auth/origin.js";
 import type { Config } from "./config.js";
 import { openDatabase, type Database } from "./database/database.js";
+import { migrateDatabase } from "./database/migrations.js";
+import { serveRoomSockets } from "./rooms/room-socket.js";
 import { createFirstAdmin } from "./users/first-admin.js";
 
 export type RunningApp = { server: Server; close: () => Promise<void> };
@@ -20,17 +22,18 @@ export async function startApp(config: Config): Promise<RunningApp> {
   const database: Kysely<Database> = openDatabase(config.databaseUrl);
   const auth: Auth = createAuth(config, database);
   await migrateAuth(auth);
+  await migrateDatabase(database);
   await createFirstAdmin(config, database, auth);
 
   const app: NestExpressApplication =
     await NestFactory.create<NestExpressApplication>(
-      AppModule.with(database, auth),
+      AppModule.with(config, database, auth),
       // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- NestJS documents plain options.
       { bodyParser: false },
     );
   app.disable("x-powered-by");
-  app.setGlobalPrefix("api");
-  app.use(requireOwnOrigin(config.siteOrigin));
+  app.setGlobalPrefix("api", { exclude: ["internal/*path"] });
+  app.use("/api", requireOwnOrigin(config.siteOrigin));
   app.use(json({ limit: "64kb" }));
   app
     .getHttpAdapter()
@@ -39,6 +42,7 @@ export async function startApp(config: Config): Promise<RunningApp> {
       AUTH_PATHS.map((path: string): string => `/api/auth${path}`),
       toNodeHandler(auth),
     );
+  serveRoomSockets(app.getHttpServer(), config);
   app.enableShutdownHooks();
   await app.listen(config.port);
   return {

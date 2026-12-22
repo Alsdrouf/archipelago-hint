@@ -1,0 +1,138 @@
+import type { Readable } from "node:stream";
+
+import { HttpException, Inject, Injectable } from "@nestjs/common";
+import * as z from "zod";
+
+import { CONFIG, type Config } from "../config.js";
+import type {
+  BackupsResponse,
+  LogResponse,
+  RoomSettings,
+} from "../contract.js";
+import type {
+  GameInfo,
+  RoomContainer,
+  RoomTarget,
+} from "../runner/protocol.js";
+import { internalHeaders } from "../shared/internal.guard.js";
+
+const TIMEOUT_MS = 120_000;
+
+const errorBody = z.object({ message: z.string() });
+
+type Options = { json?: object; file?: Readable };
+
+/** Asks the runner, which has the containers and files of the rooms. */
+@Injectable()
+export class RunnerClient {
+  constructor(@Inject(CONFIG) private readonly config: Config) {}
+
+  private async send(
+    method: string,
+    path: string,
+    { json, file }: Options = {},
+  ): Promise<Response> {
+    let response: Response;
+    try {
+      response = await fetch(new URL(path, this.config.rooms.runnerUrl), {
+        method,
+        headers: {
+          ...internalHeaders(this.config.rooms.secret),
+          ...(json && { "content-type": "application/json" }),
+          ...(file && { "content-type": "application/zip" }),
+        },
+        ...(json && { body: JSON.stringify(json) }),
+        ...(file && { body: file, duplex: "half" }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      throw new HttpException(
+        "The part of this website that runs the rooms can't be reached.",
+        503,
+      );
+    }
+    if (response.ok) return response;
+    const body = errorBody.safeParse(
+      await response.json().catch((): null => null),
+    );
+    // Its own errors, such as a wrong secret, say nothing to the visitor.
+    const isForVisitor: boolean = [404, 409, 413, 422].includes(
+      response.status,
+    );
+    throw new HttpException(
+      isForVisitor && body.success
+        ? body.data.message
+        : "Something went wrong with this room. Try again.",
+      isForVisitor ? response.status : 502,
+    );
+  }
+
+  private async ask<T>(
+    method: string,
+    path: string,
+    options?: Options,
+  ): Promise<T> {
+    // Both sides are this app, in the same version.
+    return (await (await this.send(method, path, options)).json()) as T;
+  }
+
+  list(withMemory: boolean): Promise<RoomContainer[]> {
+    return this.ask("GET", `/rooms?memory=${String(withMemory)}`);
+  }
+
+  create(id: string, address: string, game: Readable): Promise<GameInfo> {
+    return this.ask(
+      "PUT",
+      `/rooms/${id}/game?address=${encodeURIComponent(address)}`,
+      { file: game },
+    );
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.send("DELETE", `/rooms/${id}`);
+  }
+
+  start(
+    id: string,
+    settings: RoomSettings,
+    isWake: boolean,
+  ): Promise<RoomTarget> {
+    return this.ask("POST", `/rooms/${id}/start`, {
+      json: { settings, isWake },
+    });
+  }
+
+  async stop(id: string): Promise<void> {
+    await this.send("POST", `/rooms/${id}/stop`);
+  }
+
+  log(id: string, after: string): Promise<LogResponse> {
+    return this.ask(
+      "GET",
+      `/rooms/${id}/log?after=${encodeURIComponent(after)}`,
+    );
+  }
+
+  async command(id: string, command: string): Promise<void> {
+    await this.send("POST", `/rooms/${id}/command`, { json: { command } });
+  }
+
+  file(id: string, name: string): Promise<Response> {
+    return this.send("GET", `/rooms/${id}/files/${encodeURIComponent(name)}`);
+  }
+
+  backups(id: string): Promise<BackupsResponse> {
+    return this.ask("GET", `/rooms/${id}/backups`);
+  }
+
+  async backUp(id: string): Promise<void> {
+    await this.send("POST", `/rooms/${id}/backups`);
+  }
+
+  async restore(id: string, name: string): Promise<void> {
+    await this.send(
+      "POST",
+      `/rooms/${id}/backups/${encodeURIComponent(name)}/restore`,
+    );
+  }
+}

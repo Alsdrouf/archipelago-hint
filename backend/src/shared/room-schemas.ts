@@ -1,0 +1,32 @@
+import * as z from "zod";
+
+import {
+  COMMAND_MAX,
+  RELEASE_MODES,
+  REMAINING_MODES,
+  ROOM_PASSWORD_MAX,
+  type RoomSettings,
+} from "../contract.js";
+
+/** Printable, so that text can't add lines to the server's console. */
+const oneLine = /^\P{C}*$/u;
+
+export const roomSettings: z.ZodType<RoomSettings> = z.strictObject({
+  password: z
+    .string()
+    .max(ROOM_PASSWORD_MAX)
+    .regex(oneLine, "can't have line breaks"),
+  hintCost: z.number().int().min(0).max(100),
+  releaseMode: z.enum(RELEASE_MODES),
+  collectMode: z.enum(RELEASE_MODES),
+  remainingMode: z.enum(REMAINING_MODES),
+});
+
+export const commandBody: z.ZodType<{ command: string }> = z.strictObject({
+  command: z
+    .string()
+    .trim()
+    .min(1)
+    .max(COMMAND_MAX)
+    .regex(oneLine, "can't have line breaks"),
+});

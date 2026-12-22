@@ -1,24 +1,12 @@
 import * as z from "zod";
 
-import { PASSWORD_MAX, PASSWORD_MIN } from "./contract.js";
-
-/** Docker Compose passes settings that are not set as empty text. */
-const optional = <T extends z.ZodType>(
-  schema: T,
-): z.ZodPreprocess<z.ZodOptional<T>> =>
-  z.preprocess(
-    (value: unknown): unknown => (value === "" ? undefined : value),
-    z.optional(schema),
-  );
-
-const schema = z.object({
-  PORT: z.coerce.number().int().default(4000),
-  DATABASE_URL: z.string().min(1),
-  AUTH_SECRET: z.string().min(32, "must have at least 32 characters"),
-  SITE_URL: optional(z.url({ protocol: /^https?$/ })),
-  ADMIN_USERNAME: optional(z.string()),
-  ADMIN_PASSWORD: optional(z.string().min(PASSWORD_MIN).max(PASSWORD_MAX)),
-});
+import { PASSWORD_MAX, PASSWORD_MIN, type RoomAddresses } from "./contract.js";
+import {
+  optional,
+  portRange,
+  readSettings,
+  secret,
+} from "./shared/settings.js";
 
 export type Config = {
   port: number;
@@ -28,26 +16,57 @@ export type Config = {
   siteOrigin: string;
   /** Made at the first start, when there is no admin yet. */
   firstAdmin: { username: string; password: string } | null;
+  rooms: {
+    addresses: RoomAddresses;
+    /** Shared with the runner and the gateway. */
+    secret: string;
+    runnerUrl: string;
+    gatewayHost: string;
+    /** Rooms without anyone connected go to sleep after this. 0 is never. */
+    sleepAfterMinutes: number;
+  };
 };
 
+const schema = z.object({
+  PORT: z.coerce.number().int().default(4000),
+  DATABASE_URL: z.string().min(1),
+  AUTH_SECRET: secret,
+  SITE_URL: optional(z.url({ protocol: /^https?$/ })),
+  ADMIN_USERNAME: optional(z.string()),
+  ADMIN_PASSWORD: optional(z.string().min(PASSWORD_MIN).max(PASSWORD_MAX)),
+  INTERNAL_SECRET: secret,
+  RUNNER_URL: z.url(),
+  GATEWAY_HOST: z.string().min(1),
+  ROOM_DOMAIN: optional(z.string().regex(/^[\w.-]+$/)),
+  ROOM_PORTS: portRange,
+  ROOM_SLEEP_MINUTES: z.coerce.number().int().min(0).default(120),
+});
+
 export function readConfig(env: NodeJS.ProcessEnv): Config {
-  const result = schema.safeParse(env);
-  if (!result.success) {
-    // Only names and reasons, as the values are secrets.
-    const problems: string = result.error.issues
-      .map((issue): string => `${issue.path.join(".")}: ${issue.message}`)
-      .join("\n");
-    throw new Error(`Some settings are missing or wrong.\n${problems}`);
-  }
-  const values = result.data;
+  const values = readSettings(schema, env);
+  const site: URL = new URL(values.SITE_URL ?? "http://localhost:3000");
   return {
     port: values.PORT,
     databaseUrl: values.DATABASE_URL,
     authSecret: values.AUTH_SECRET,
-    siteOrigin: new URL(values.SITE_URL ?? "http://localhost:3000").origin,
+    siteOrigin: site.origin,
     firstAdmin:
       values.ADMIN_USERNAME !== undefined && values.ADMIN_PASSWORD !== undefined
         ? { username: values.ADMIN_USERNAME, password: values.ADMIN_PASSWORD }
         : null,
+    rooms: {
+      addresses: {
+        domain: values.ROOM_DOMAIN ?? site.hostname,
+        firstPort: values.ROOM_PORTS.first,
+        lastPort: values.ROOM_PORTS.last,
+      },
+      secret: values.INTERNAL_SECRET,
+      runnerUrl: values.RUNNER_URL,
+      gatewayHost: values.GATEWAY_HOST,
+      sleepAfterMinutes: values.ROOM_SLEEP_MINUTES,
+    },
   };
 }
+
+/** NestJS can't inject by type here, as it is not a class. */
+export const CONFIG = Symbol("CONFIG");

@@ -1,0 +1,206 @@
+import { constants } from "node:fs";
+import {
+  chown,
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  rename,
+  rm,
+  stat,
+  type FileHandle,
+} from "node:fs/promises";
+import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { Transform, type Readable, type TransformCallback } from "node:stream";
+import { promisify } from "node:util";
+import { inflate } from "node:zlib";
+
+import {
+  BACKUP_REASONS,
+  GAME_BYTES_MAX,
+  type Backup,
+  type BackupReason,
+} from "../contract.js";
+
+/** The user inside the room containers. */
+const ROOM_USER = 1000;
+const SAVE = "game.apsave";
+const KEPT_BACKUPS: Record<BackupReason, number> = {
+  auto: 72,
+  manual: 20,
+  restore: 20,
+};
+
+export class FileTooLargeError extends Error {}
+
+/** Rooms can write to some folders, so links in them are never followed. */
+const openPlain = (path: string): Promise<FileHandle> =>
+  open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+
+function isMissing(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+async function readIfThere(path: string): Promise<Buffer | null> {
+  let file: FileHandle;
+  try {
+    file = await openPlain(path);
+  } catch (error: unknown) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+  try {
+    return await file.readFile();
+  } finally {
+    await file.close();
+  }
+}
+
+/**
+ * The files of the rooms. Each room has a folder with:
+ * - game: the uploaded game and the players' files
+ * - save: the progress, the only part a running room can write to
+ * - backups: copies of the progress
+ */
+export class RoomFiles {
+  constructor(private readonly folder: string) {}
+
+  private path(roomId: string, ...parts: string[]): string {
+    return join(this.folder, roomId, ...parts);
+  }
+
+  async create(roomId: string, game: Readable): Promise<void> {
+    await mkdir(this.path(roomId, "backups"), { recursive: true });
+    for (const name of ["game", "save"]) {
+      await mkdir(this.path(roomId, name));
+      await chown(this.path(roomId, name), ROOM_USER, ROOM_USER);
+    }
+    let size = 0;
+    const limit: Transform = new Transform({
+      transform(chunk: Buffer, _, done: TransformCallback): void {
+        size += chunk.length;
+        if (size > GAME_BYTES_MAX) done(new FileTooLargeError());
+        else done(null, chunk);
+      },
+    });
+    const file: FileHandle = await open(
+      this.path(roomId, "game", "game.zip"),
+      "wx",
+      0o644,
+    );
+    await pipeline(game, limit, file.createWriteStream());
+  }
+
+  /** After reading the game, its files never change again. */
+  async seal(roomId: string): Promise<void> {
+    const files: string = this.path(roomId, "game", "files");
+    if (!(await lstat(files)).isDirectory()) {
+      throw new Error(`The files of ${roomId} are not in a folder.`);
+    }
+    for (const path of [this.path(roomId, "game"), files]) {
+      await chown(path, 0, 0);
+    }
+  }
+
+  async remove(roomId: string): Promise<void> {
+    await rm(this.path(roomId), { recursive: true, force: true });
+  }
+
+  /** A file of a player. Null when there is none with this name. */
+  async openGameFile(
+    roomId: string,
+    name: string,
+  ): Promise<{ stream: Readable; size: number } | null> {
+    let file: FileHandle;
+    try {
+      file = await openPlain(this.path(roomId, "game", "files", name));
+    } catch (error: unknown) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+    const { size } = await file.stat();
+    return { stream: file.createReadStream(), size };
+  }
+
+  /** Newest first. */
+  async listBackups(roomId: string): Promise<Backup[]> {
+    const names: string[] = await readdir(this.path(roomId, "backups"));
+    const backups: Backup[] = [];
+    for (const name of names) {
+      const [, time, reason] =
+        /^(\d+)-([a-z]+)\.apsave$/.exec(name) ?? ([] as string[]);
+      const known: BackupReason | undefined = BACKUP_REASONS.find(
+        (one: BackupReason): boolean => one === reason,
+      );
+      if (time === undefined || known === undefined) continue;
+      const { size } = await stat(this.path(roomId, "backups", name));
+      backups.push({
+        name,
+        createdAt: new Date(Number(time)).toISOString(),
+        reason: known,
+        size,
+      });
+    }
+    return backups.sort((a: Backup, b: Backup): number =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+  }
+
+  /** False when there is no progress yet. */
+  async backUp(roomId: string, reason: BackupReason): Promise<boolean> {
+    const data: Buffer | null = await readIfThere(
+      this.path(roomId, "save", SAVE),
+    );
+    if (data === null) return false;
+    // A damaged save must not push out the good ones.
+    await promisify(inflate)(data);
+    await this.write(
+      this.path(roomId, "backups", `${String(Date.now())}-${reason}.apsave`),
+      data,
+    );
+    const old: Backup[] = (await this.listBackups(roomId))
+      .filter((backup: Backup): boolean => backup.reason === reason)
+      .slice(KEPT_BACKUPS[reason]);
+    for (const { name } of old) await rm(this.path(roomId, "backups", name));
+    return true;
+  }
+
+  /** When there is progress that the newest backup doesn't have yet. */
+  async hasNewProgress(roomId: string): Promise<boolean> {
+    const [newest]: Backup[] = await this.listBackups(roomId);
+    try {
+      const { mtimeMs } = await stat(this.path(roomId, "save", SAVE));
+      return !newest || mtimeMs > Date.parse(newest.createdAt);
+    } catch (error: unknown) {
+      if (isMissing(error)) return false;
+      throw error;
+    }
+  }
+
+  /** The room must not be running. False when there is no such backup. */
+  async restore(roomId: string, name: string): Promise<boolean> {
+    const data: Buffer | null = await readIfThere(
+      this.path(roomId, "backups", name),
+    );
+    if (data === null) return false;
+    const target: string = this.path(roomId, "save", SAVE);
+    await this.write(target, data);
+    await chown(target, ROOM_USER, ROOM_USER);
+    return true;
+  }
+
+  /** Never leaves half a file behind. */
+  private async write(path: string, data: Buffer): Promise<void> {
+    const temporary = `${path}.part`;
+    await rm(temporary, { force: true });
+    const file: FileHandle = await open(temporary, "wx", 0o644);
+    try {
+      await file.writeFile(data);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await rename(temporary, path);
+  }
+}

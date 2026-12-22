@@ -16,6 +16,8 @@ const listeners: Set<() => void> = new Set<() => void>();
 let remembering: boolean | undefined;
 /** Only opening the page logs in, not coming back to the form afterwards. */
 let autoLoginTried: boolean = false;
+/** The room that another page of this website asked to open. */
+let openedRoom: ConnectionDetails | null = null;
 
 function isDetails(value: unknown): value is ConnectionDetails {
   return (
@@ -49,8 +51,15 @@ function write(text: string | null): void {
   }
 }
 
+/** Makes the connection page connect to this room when it opens next. */
+export function openRoom(details: ConnectionDetails): void {
+  openedRoom = details;
+  autoLoginTried = false;
+}
+
 /** The last room, kept in this browser only. The password isn't encrypted. */
 export function loadConnection(): SavedConnection | null {
+  if (openedRoom) return { details: openedRoom, autoLogin: true };
   try {
     const saved: unknown = JSON.parse(read() ?? "null");
     if (!isDetails(saved)) return null;
@@ -64,7 +73,19 @@ export function loadConnection(): SavedConnection | null {
   }
 }
 
-export function saveConnection({
+/** After connecting. Only saves it if the user wants that. */
+export function rememberConnection(details: ConnectionDetails): void {
+  openedRoom = null;
+  if (isRemembering()) saveConnection({ details, autoLogin: true });
+}
+
+/** After connecting by itself failed, so that it doesn't try again. */
+export function stopAutoLogin(details: ConnectionDetails): void {
+  openedRoom = null;
+  if (isRemembering()) saveConnection({ details, autoLogin: false });
+}
+
+function saveConnection({
   details: { host, port, slot, password },
   autoLogin,
 }: SavedConnection): void {

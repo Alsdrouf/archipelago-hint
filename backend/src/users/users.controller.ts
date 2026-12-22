@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -22,6 +21,7 @@ import {
   type UserChange,
   type UsersResponse,
 } from "../contract.js";
+import { parse } from "../shared/parse.js";
 import { UsersService } from "./users.service.js";
 
 const listQuery = z.object({
@@ -37,14 +37,6 @@ const changeBody: z.ZodType<UserChange> = z
     ({ role, blocked }: UserChange): boolean =>
       role !== undefined || blocked !== undefined,
   );
-
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
-  const result = schema.safeParse(value);
-  if (!result.success) {
-    throw new BadRequestException(z.prettifyError(result.error));
-  }
-  return result.data;
-}
 
 @Controller("users")
 @AllowRoles("admin")

@@ -9,12 +9,20 @@ import { ChangePasswordModal, SignInModal } from "@/components/account-modals";
 import { useAccount } from "@/lib/account-store";
 import { callApi } from "@/lib/api";
 
-const USERS_PATH = "/admin/users";
+type PageLink = { label: string; path: string; adminOnly: boolean };
+
+const PAGES: readonly PageLink[] = [
+  { label: "Rooms", path: "/rooms", adminOnly: false },
+  { label: "Manage users", path: "/admin/users", adminOnly: true },
+];
 
 /** Nothing when this website runs without accounts. */
 export function AccountMenu(): ReactElement | null {
   const { status, account, refresh } = useAccount();
   const path: string = usePathname();
+  const isAccountPage: boolean = PAGES.some(
+    ({ path: page }: PageLink): boolean => path.startsWith(page),
+  );
   const [signingIn, signIn] = useDisclosure(false);
   const [changing, change] = useDisclosure(false);
   useEffect((): void => void refresh(), [refresh]);
@@ -43,16 +51,20 @@ export function AccountMenu(): ReactElement | null {
           </Menu.Target>
           <Menu.Dropdown>
             <Menu.Label>Signed in as {account.role}</Menu.Label>
-            {account.role === "admin" && path !== USERS_PATH && (
+            {PAGES.filter(
+              ({ adminOnly, path: page }: PageLink): boolean =>
+                page !== path && (!adminOnly || account.role === "admin"),
+            ).map(({ label, path: page }: PageLink): ReactElement => (
               <Menu.Item
-                // In another tab, as leaving this page would leave the room.
+                key={page}
                 component="a"
-                href={USERS_PATH}
-                target="_blank"
+                href={page}
+                // In another tab, if leaving this page would leave the room.
+                {...(!isAccountPage && { target: "_blank" })}
               >
-                Manage users
+                {label}
               </Menu.Item>
-            )}
+            ))}
             <Menu.Item onClick={change.open}>Change password</Menu.Item>
             <Menu.Item onClick={(): void => void signOut()}>Sign out</Menu.Item>
           </Menu.Dropdown>

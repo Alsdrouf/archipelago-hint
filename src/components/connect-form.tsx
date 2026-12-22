@@ -33,9 +33,10 @@ import {
 import {
   isRemembering,
   loadConnection,
-  saveConnection,
+  rememberConnection,
   setRemembering,
   startAutoLogin,
+  stopAutoLogin,
   subscribeToRemembering,
   type SavedConnection,
 } from "@/lib/saved-connection";
@@ -80,11 +81,11 @@ export function ConnectForm({
     setConnecting(true);
     try {
       await onConnect(details);
-      if (isRemembering()) saveConnection({ details, autoLogin: true });
+      rememberConnection(details);
     } catch (error: unknown) {
       if (isAutomatic) {
         const withoutPassword: ConnectionDetails = { ...details, password: "" };
-        saveConnection({ details: withoutPassword, autoLogin: false });
+        stopAutoLogin(withoutPassword);
         form.setValues(withoutPassword);
       }
       if (error instanceof ConnectError && error.field) {

@@ -5,21 +5,41 @@ import type { Kysely } from "kysely";
 import { AccountController } from "./auth/account.controller.js";
 import { AUTH, type Auth } from "./auth/auth.js";
 import { SessionGuard } from "./auth/session.guard.js";
+import { CONFIG, type Config } from "./config.js";
 import { DATABASE, type Database } from "./database/database.js";
 import { HealthController } from "./health.controller.js";
+import { GatewayController } from "./rooms/gateway.controller.js";
+import { RoomsController } from "./rooms/rooms.controller.js";
+import { RoomsService } from "./rooms/rooms.service.js";
+import { RunnerClient } from "./rooms/runner-client.js";
+import { INTERNAL_SECRET } from "./shared/internal.guard.js";
 import { UsersController } from "./users/users.controller.js";
 import { UsersService } from "./users/users.service.js";
 
 @Module({})
 export class AppModule {
-  static with(database: Kysely<Database>, auth: Auth): DynamicModule {
+  static with(
+    config: Config,
+    database: Kysely<Database>,
+    auth: Auth,
+  ): DynamicModule {
     return {
       module: AppModule,
-      controllers: [AccountController, HealthController, UsersController],
+      controllers: [
+        AccountController,
+        GatewayController,
+        HealthController,
+        RoomsController,
+        UsersController,
+      ],
       providers: [
+        { provide: CONFIG, useValue: config },
         { provide: DATABASE, useValue: database },
         { provide: AUTH, useValue: auth },
+        { provide: INTERNAL_SECRET, useValue: config.rooms.secret },
         { provide: APP_GUARD, useClass: SessionGuard },
+        RoomsService,
+        RunnerClient,
         UsersService,
       ],
     };

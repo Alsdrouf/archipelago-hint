@@ -39,6 +39,7 @@ import { playerPart } from "@/lib/server-feed";
 
 type RoomSummaryProps = {
   client: Client;
+  server: string;
   onDisconnect: () => void;
 };
 
@@ -56,6 +57,7 @@ const PLAYERS_HEIGHT: number = 560;
 
 export function RoomSummary({
   client,
+  server,
   onDisconnect,
 }: RoomSummaryProps): ReactElement {
   // The client is mutable, so re-render when the room or a player's alias changes.
@@ -109,7 +111,7 @@ export function RoomSummary({
           <Table.Tbody>
             <Table.Tr>
               <Table.Th>Server</Table.Th>
-              <Table.Td>{new URL(client.socket.url).host}</Table.Td>
+              <Table.Td>{server}</Table.Td>
             </Table.Tr>
             <Table.Tr>
               <Table.Th>Available hints</Table.Th>

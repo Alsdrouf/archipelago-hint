@@ -25,7 +25,7 @@ services:
           path: backend/src/contract.ts
           target: /app/backend/src/contract.ts
 
-  api:
+  api: &backend
     image: archipelago-hint-api-dev
     build:
       target: dev
@@ -41,6 +41,18 @@ services:
             - dist/
             - node_modules/
             - package-lock.json
+
+  runner:
+    <<: *backend
+    environment:
+      ENTRY: runner/main
+    command: ["npm", "run", "dev"]
+
+  gateway:
+    <<: *backend
+    environment:
+      ENTRY: gateway/main
+    command: ["npm", "run", "dev"]
 
   db:
     restart: "no"

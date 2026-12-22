@@ -88,6 +88,7 @@ export function ConnectionPanel(): ReactElement {
             <Grid.Col span={{ base: 12, md: 4 }}>
               <RoomSummary
                 client={session.client}
+                server={session.server}
                 onDisconnect={handleDisconnect}
               />
             </Grid.Col>

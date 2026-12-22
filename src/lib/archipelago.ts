@@ -1,3 +1,4 @@
+import type { RoomAddresses } from "@api/contract";
 import {
   Client,
   LoginError,
@@ -5,6 +6,7 @@ import {
   type DataPackage,
 } from "archipelago.js";
 
+import { findRoomAddresses } from "@/lib/account-store";
 import { createServerFeed, type ServerFeed } from "@/lib/server-feed";
 
 export const DEFAULT_HOST: string = "archipelago.gg";
@@ -30,7 +32,12 @@ export type ConnectionDetails = {
   password: string;
 };
 
-export type Session = { client: Client; feed: ServerFeed };
+export type Session = {
+  client: Client;
+  feed: ServerFeed;
+  /** What the user connected to, which can be another address underneath. */
+  server: string;
+};
 
 export type ServerAddress = { host: string; port?: string };
 
@@ -133,6 +140,32 @@ function createServerUrl(address: string, port: string): URL {
   return url;
 }
 
+/**
+ * This website passes connections on to its own rooms. That also works when the
+ * page is encrypted, while browsers then refuse unencrypted servers.
+ */
+async function findOwnRoom({
+  host,
+  port,
+}: ConnectionDetails): Promise<URL | null> {
+  const rooms: RoomAddresses | null = await findRoomAddresses();
+  const number: number = Number(port);
+  if (
+    rooms === null ||
+    host.trim().toLowerCase() !== rooms.domain.toLowerCase() ||
+    number < rooms.firstPort ||
+    number > rooms.lastPort
+  ) {
+    return null;
+  }
+  const { protocol, host: site, port: sitePort }: Location = window.location;
+  const isEncrypted: boolean = protocol === "https:";
+  return createServerUrl(
+    `${isEncrypted ? "wss" : "ws"}://${site}/api/socket/${String(number)}`,
+    sitePort || (isEncrypted ? "443" : "80"),
+  );
+}
+
 /** Without a scheme, tries wss:// and then ws://, like other Archipelago clients. */
 async function login(
   client: Client,
@@ -140,16 +173,20 @@ async function login(
   details: ConnectionDetails,
   signal: AbortSignal,
 ): Promise<void> {
-  const addresses: string[] = /^wss?:\/\//i.test(address)
-    ? [address]
-    : [`wss://${address}`, `ws://${address}`];
+  const ownRoom: URL | null = await findOwnRoom(details);
+  const addresses: URL[] = (
+    /^wss?:\/\//i.test(address)
+      ? [address]
+      : [`wss://${address}`, `ws://${address}`]
+  ).map((candidate: string): URL => createServerUrl(candidate, details.port));
+  if (ownRoom) addresses.unshift(ownRoom);
 
   let lastError: unknown;
   for (const candidate of addresses) {
     try {
       // Joining without a game makes this a text-only client, so it never affects play.
       await client.login(
-        createServerUrl(candidate, details.port),
+        candidate,
         details.slot.trim(),
         "",
         {
@@ -203,7 +240,7 @@ export async function connect(details: ConnectionDetails): Promise<Session> {
 
   try {
     await Promise.race([attempt, timeout]);
-    return { client, feed };
+    return { client, feed, server: address.replace(/^wss?:\/\//i, "") };
   } catch (error) {
     // A refused login leaves the socket open, and a slow one may still finish.
     abort.abort();

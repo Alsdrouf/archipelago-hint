@@ -1,5 +1,5 @@
 import { Group } from "@mantine/core";
-import type { ReactElement } from "react";
+import { Suspense, type ReactElement } from "react";
 
 import { AccountMenu } from "@/components/account-menu";
 import { ColorSchemeSwitch } from "@/components/color-scheme-switch";
@@ -13,7 +13,10 @@ export function TopBar(): ReactElement {
       top="var(--mantine-spacing-md)"
       right="var(--mantine-spacing-md)"
     >
-      <AccountMenu />
+      {/* It depends on the address, which pages for any room don't know yet. */}
+      <Suspense fallback={null}>
+        <AccountMenu />
+      </Suspense>
       <ColorSchemeSwitch />
     </Group>
   );

@@ -1,6 +1,6 @@
 import type { ErrorResponse } from "@api/contract";
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** A request that failed, with a message that can be shown. */
 export class ApiError extends Error {
@@ -27,9 +27,9 @@ function isErrorResponse(value: unknown): value is ErrorResponse {
 export async function callApi(
   method: Method,
   path: string,
-  options: { body?: object; signal?: AbortSignal } = {},
+  options: { body?: object; file?: File; signal?: AbortSignal } = {},
 ): Promise<unknown> {
-  const { body, signal } = options;
+  const { body, file, signal } = options;
   let response: Response;
   let text: string;
   try {
@@ -39,6 +39,10 @@ export async function callApi(
       ...(body && {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+      }),
+      ...(file && {
+        headers: { "Content-Type": "application/zip" },
+        body: file,
       }),
     });
     text = await response.text();

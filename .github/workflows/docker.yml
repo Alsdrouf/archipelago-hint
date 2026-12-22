@@ -63,6 +63,9 @@ jobs:
           - name: api
             context: backend
             suffix: -api
+          - name: room
+            context: room
+            suffix: -room
     steps:
       - uses: actions/checkout@v7
 
@@ -90,7 +93,6 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
-          target: runner
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

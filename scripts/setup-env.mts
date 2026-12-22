@@ -7,6 +7,7 @@ const FILE = ".env";
 
 const defaults: Record<string, () => string> = {
   AUTH_SECRET: (): string => randomBytes(32).toString("hex"),
+  INTERNAL_SECRET: (): string => randomBytes(32).toString("hex"),
   POSTGRES_PASSWORD: (): string => randomBytes(24).toString("hex"),
   ADMIN_USERNAME: (): string => "admin",
   ADMIN_PASSWORD: (): string => randomBytes(9).toString("base64url"),

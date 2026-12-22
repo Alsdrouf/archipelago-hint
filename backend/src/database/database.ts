@@ -1,7 +1,13 @@
-import { Kysely, PostgresDialect } from "kysely";
+import {
+  Kysely,
+  PostgresDialect,
+  type Generated,
+  type JSONColumnType,
+} from "kysely";
 import { Pool } from "pg";
 
-import type { Role } from "../contract.js";
+import type { Role, RoomSettings } from "../contract.js";
+import type { GameInfo } from "../runner/protocol.js";
 
 /** The part of Better Auth's user table that this app reads and writes itself. */
 type UserTable = {
@@ -16,7 +22,33 @@ type UserTable = {
   updatedAt: Date;
 };
 
-export type Database = { user: UserTable };
+type RoomTable = {
+  id: string;
+  name: string;
+  port: number;
+  /** Null when the account was deleted. */
+  ownerId: string | null;
+  /** False when a moderator stopped it, so that nobody else can wake it. */
+  enabled: boolean;
+  isPublic: Generated<boolean>;
+  game: JSONColumnType<GameInfo>;
+  settings: JSONColumnType<RoomSettings>;
+  createdAt: Generated<Date>;
+  lastActiveAt: Generated<Date>;
+};
+
+/** Whom an admin allows to manage a room, besides its owner. */
+type RoomModeratorTable = { roomId: string; userId: string };
+
+/** Which account plays which slot. */
+type RoomPlayerTable = { roomId: string; slot: number; userId: string };
+
+export type Database = {
+  user: UserTable;
+  room: RoomTable;
+  roomModerator: RoomModeratorTable;
+  roomPlayer: RoomPlayerTable;
+};
 
 /** NestJS can't inject by type here, as Kysely's is generic. */
 export const DATABASE = Symbol("DATABASE");

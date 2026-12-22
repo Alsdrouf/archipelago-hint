@@ -2,13 +2,17 @@ import { Controller, Get, Header, Inject, Req, Res } from "@nestjs/common";
 import { fromNodeHeaders } from "better-auth/node";
 import type { Request, Response } from "express";
 
+import { CONFIG, type Config } from "../config.js";
 import type { AccountResponse } from "../contract.js";
 import { AUTH, type Auth } from "./auth.js";
 import { Public, toAccount } from "./session.guard.js";
 
 @Controller("account")
 export class AccountController {
-  constructor(@Inject(AUTH) private readonly auth: Auth) {}
+  constructor(
+    @Inject(AUTH) private readonly auth: Auth,
+    @Inject(CONFIG) private readonly config: Config,
+  ) {}
 
   /** Who is signed in. Also keeps a session that is in use from ending. */
   @Public()
@@ -24,6 +28,9 @@ export class AccountController {
     });
     const cookies: string[] = headers.getSetCookie();
     if (cookies.length > 0) response.setHeader("Set-Cookie", cookies);
-    return { account: session ? toAccount(session.user) : null };
+    return {
+      account: session ? toAccount(session.user) : null,
+      rooms: this.config.rooms.addresses,
+    };
   }
 }
