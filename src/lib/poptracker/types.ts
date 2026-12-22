@@ -48,7 +48,12 @@ export type SectionHint = {
   /** "progression", "useful", "filler" or "trap". */
   kind: string;
   receiver: string;
+  /** Someone in the room marked this hint as a priority. */
+  priority: boolean;
 };
+
+/** The star on a location: a hint, or a hint someone marked as a priority. */
+export type PinMark = "none" | "hint" | "priority";
 
 export type SectionView = {
   /** "Location/Sub location/Section", as packs write it after "@". */
@@ -82,7 +87,7 @@ export type PinView = {
   level: Level;
   left: number;
   /** A check left here is hinted or highlighted by the pack. */
-  marked: boolean;
+  mark: PinMark;
   sections: SectionView[];
 };
 

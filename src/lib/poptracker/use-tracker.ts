@@ -296,6 +296,7 @@ export function useTracker(client: Client): TrackerSession {
             item: hint.item,
             kind: hint.kind,
             receiver: hint.receiver.name,
+            priority: hint.wantedBy.length > 0,
           }),
         ),
     [hintSnapshot.hints, ownSlot],

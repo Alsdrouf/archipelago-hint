@@ -69,7 +69,7 @@ green (reachable), orange (partly), yellow (sequence break), blue (can be looked
 at), red (not reachable) or grey (done). It follows your items and checks from the
 room, as PopTracker's Archipelago tracking does. Click an item to go forward and
 right click to go back, for things the room doesn't track. A star marks locations
-that hold a hint not found yet, and the location's popup says which item and for whom.
+that hold a hint not found yet (yellow when someone marked it as a priority, white otherwise), and the location's popup says which item and for whom.
 This works for packs that list their locations in `LOCATION_MAPPING`, as most
 Archipelago packs do, and also shows locations that a pack highlights itself. The pack is kept in your
 browser (IndexedDB), one per game, and is never uploaded.

@@ -34,6 +34,7 @@ import {
   type MapView,
   type PackLayout,
   type PinView,
+  type PinMark,
   type SectionHint,
   type SectionView,
   type TrackerState,
@@ -371,10 +372,7 @@ export class Tracker {
           shape: place.shape ?? map.shape,
           level,
           left,
-          marked: sections.some(
-            (section: SectionView): boolean =>
-              section.left > 0 && (section.hints.length > 0 || section.highlight > 0),
-          ),
+          mark: pinMark(sections),
           sections,
         });
       });
@@ -755,4 +753,23 @@ function pinLevel(sections: SectionView[]): Level {
   if (any((level: Level): boolean => level >= LEVEL.SequenceBreak)) return LEVEL.Partial;
   if (any((level: Level): boolean => level === LEVEL.Inspect)) return LEVEL.Inspect;
   return LEVEL.None;
+}
+
+/** PopTracker's Highlight.Priority, which packs set from the room's hints. */
+const HIGHLIGHT_PRIORITY: number = 3;
+
+/** A priority star wins over a plain one. Only checks still left count. */
+function pinMark(sections: readonly SectionView[]): PinMark {
+  const open: SectionView[] = sections.filter((section: SectionView): boolean => section.left > 0);
+  if (
+    open.some(
+      (section: SectionView): boolean =>
+        section.highlight >= HIGHLIGHT_PRIORITY ||
+        section.hints.some((hint: SectionHint): boolean => hint.priority),
+    )
+  )
+    return "priority";
+  if (open.some((section: SectionView): boolean => section.hints.length > 0 || section.highlight > 0))
+    return "hint";
+  return "none";
 }

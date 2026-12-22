@@ -25,6 +25,7 @@ import {
   type ItemView,
   type Level,
   type MapView,
+  type PinMark,
   type PinView,
   type SectionHint,
   type SectionView,
@@ -38,23 +39,44 @@ const ITEM_KINDS: readonly ItemKind[] = [
   "trap",
 ];
 
-/** The star on hinted locations, in the app's color for hints. */
-const MARK_COLOR: string = "var(--mantine-color-yellow-4)";
+/** Priority uses the app's yellow ★ for priority hints; other hints are white. */
+const MARK_COLORS: Record<Exclude<PinMark, "none">, string> = {
+  hint: "var(--mantine-color-gray-0)",
+  priority: "var(--mantine-color-yellow-4)",
+};
 
-function HintMark({ size }: { size: number | string }): ReactElement {
+function HintMark({
+  size,
+  mark,
+}: {
+  size: number | string;
+  mark: Exclude<PinMark, "none">;
+}): ReactElement {
   return (
+    // The outline sits on a wrapper, since the clipped star would cut it off.
     <Box
       component="span"
       w={size}
       h={size}
-      bg={MARK_COLOR}
       style={{
         flex: "none",
         display: "inline-block",
-        clipPath:
-          "polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)",
+        lineHeight: 0,
+        filter: "drop-shadow(0 0 1px rgba(0, 0, 0, 0.9))",
       }}
-    />
+    >
+      <Box
+        component="span"
+        w="100%"
+        h="100%"
+        bg={MARK_COLORS[mark]}
+        style={{
+          display: "block",
+          clipPath:
+            "polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)",
+        }}
+      />
+    </Box>
   );
 }
 
@@ -64,7 +86,7 @@ function HintLine({ hint }: { hint: SectionHint }): ReactElement {
   );
   return (
     <Group gap={6} wrap="nowrap" pl={18}>
-      <HintMark size={10} />
+      <HintMark size={10} mark={hint.priority ? "priority" : "hint"} />
       <Text size="xs">
         <ColoredPart kind={kind ?? "text"} text={hint.item} /> for{" "}
         {hint.receiver}
@@ -149,7 +171,7 @@ function Pin({ pin, map }: { pin: PinView; map: Size }): ReactElement {
       <Popover.Target>
         <UnstyledButton
           aria-label={`${pin.location}: ${LEVEL_LOOKS[pin.level].label}`}
-          title={`${pin.location} (${String(pin.left)} left${pin.marked ? ", hinted" : ""})`}
+          title={`${pin.location} (${String(pin.left)} left${pin.mark === "priority" ? ", priority hint" : pin.mark === "hint" ? ", hinted" : ""})`}
           pos="absolute"
           left={percent(pin.x - outer / 2, map.width)}
           top={percent(pin.y - outer / 2, map.height)}
@@ -162,7 +184,7 @@ function Pin({ pin, map }: { pin: PinView; map: Size }): ReactElement {
               pin.shape === "diamond" ? "rotate(45deg) scale(0.71)" : undefined,
           }}
         >
-          {pin.marked && (
+          {pin.mark !== "none" && (
             <Box
               pos="absolute"
               top="-45%"
@@ -171,7 +193,7 @@ function Pin({ pin, map }: { pin: PinView; map: Size }): ReactElement {
               h="75%"
               style={{ lineHeight: 0 }}
             >
-              <HintMark size="100%" />
+              <HintMark size="100%" mark={pin.mark} />
             </Box>
           )}
         </UnstyledButton>
@@ -256,9 +278,15 @@ export function TrackerMap({ names }: { names: string[] }): ReactElement {
       {shown && <OneMap key={shown.name} map={shown} />}
       <Group gap="md">
         <Group gap={4} wrap="nowrap">
-          <HintMark size={10} />
+          <HintMark size={10} mark="hint" />
           <Text size="xs" c="dimmed">
             Hinted
+          </Text>
+        </Group>
+        <Group gap={4} wrap="nowrap">
+          <HintMark size={10} mark="priority" />
+          <Text size="xs" c="dimmed">
+            Priority hint
           </Text>
         </Group>
         {LEGEND.map((level: Level): ReactElement => (
