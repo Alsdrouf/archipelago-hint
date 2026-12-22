@@ -153,15 +153,21 @@ export type Reach = {
   glitched: number[];
   /** By name: 0 not reachable, 1 reachable or 2 with glitches, and the region behind it. */
   entrances: Record<string, [level: number, region: string]>;
+  /** Whether the world's rules know of glitches. */
+  canGlitch: boolean;
   /** Which map to show first, or -1. */
   map: number;
 };
+
+/** The colors and stars that a tracker can show, in the order to list them. */
+export type Legend = { levels: Level[]; marks: Exclude<PinMark, "none">[] };
 
 export type TrackerState = {
   items: ItemView[];
   /** Item code to the id of the item that provides it. */
   codes: Record<string, number>;
   pins: PinView[];
+  legend: Legend;
   /** None of the player's checks are on this map, so it's likely another game's. */
   noMatch: boolean;
   /** The map to show until the player picks one, or empty. */

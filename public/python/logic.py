@@ -163,6 +163,7 @@ def reachable(items_json: str) -> str:
             "normal": normal,
             "glitched": glitched,
             "entrances": entrances,
+            "canGlitch": bool(glitch),
             "map": _first_map(world),
         }
     )

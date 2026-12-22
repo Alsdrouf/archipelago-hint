@@ -66,7 +66,8 @@ with `type`, `from`, `item` and `location`.
 The tracker tab opens a [PopTracker](https://github.com/black-sliver/PopTracker)
 pack's zip for your game (pick it, or drop it on the tab) and shows its layout: items, maps, and each location in
 green (reachable), half green and half red (partly), yellow (sequence break), blue (can be looked
-at), red (not reachable) or grey (done). It follows your items and checks from the
+at), red (not reachable) or grey (done). The legend
+only lists what the open pack or map can show. It follows your items and checks from the
 room, as PopTracker's Archipelago tracking does. Click an item to go forward and
 right click to go back, for things the room doesn't track. A star marks locations
 that hold a hint not found yet (yellow when someone marked it as a priority, white otherwise; purple and black when they can't be reached yet), and the location's popup says which item and for whom.

@@ -81,14 +81,6 @@ const MARK_LOOKS: Record<HintMarkKind, MarkLook> = {
   },
 };
 
-const MARK_LEGEND: readonly HintMarkKind[] = [
-  "hint",
-  "hint-blocked",
-  "priority",
-  "priority-blocked",
-];
-const PLAIN_MARK_LEGEND: readonly HintMarkKind[] = ["hint", "priority"];
-
 function HintMark({
   size,
   mark,
@@ -397,18 +389,6 @@ function OneMap({ map }: { map: MapView }): ReactElement {
   );
 }
 
-const LEGEND: readonly Level[] = [
-  LEVEL.Normal,
-  LEVEL.Partial,
-  LEVEL.SequenceBreak,
-  LEVEL.Inspect,
-  LEVEL.None,
-  LEVEL.Cleared,
-];
-
-/** What a map without rules can tell. */
-const PLAIN_LEGEND: readonly Level[] = [LEVEL.Unknown, LEVEL.Cleared];
-
 /** More maps than this don't fit in a row of tabs. */
 const MAX_MAP_TABS: number = 8;
 
@@ -449,7 +429,7 @@ export function TrackerMap({ names }: { names: string[] }): ReactElement {
       )}
       {shown && <OneMap key={shown.name} map={shown} />}
       <Group gap="md">
-        {(state.rules === "ready" ? MARK_LEGEND : PLAIN_MARK_LEGEND).map(
+        {state.legend.marks.map(
           (mark: HintMarkKind): ReactElement => (
             <Group key={mark} gap={4} wrap="nowrap">
               <HintMark size={12} mark={mark} />
@@ -459,7 +439,7 @@ export function TrackerMap({ names }: { names: string[] }): ReactElement {
             </Group>
           ),
         )}
-        {(state.rules === "ready" ? LEGEND : PLAIN_LEGEND).map((level: Level): ReactElement => (
+        {state.legend.levels.map((level: Level): ReactElement => (
           <Group key={level} gap={4} wrap="nowrap">
             <LevelDot look={LEVEL_LOOKS[level]} />
             <Text size="xs" c="dimmed">

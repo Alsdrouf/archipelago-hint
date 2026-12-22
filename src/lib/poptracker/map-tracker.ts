@@ -6,6 +6,7 @@ import {
   type MapPlace,
   type SectionNode,
 } from "@/lib/poptracker/locations";
+import { legendFor, PLAIN_LEGEND } from "@/lib/poptracker/legend";
 import { pinMark } from "@/lib/poptracker/marks";
 import { pinLevel, type ConnectInfo, type TrackerRuntime } from "@/lib/poptracker/tracker";
 import {
@@ -65,6 +66,7 @@ export class MapTracker implements TrackerRuntime {
   private reach: Map<number, Level> | null = null;
   private entrances: Reach["entrances"] = {};
   private firstMap: string = "";
+  private canGlitch: boolean = false;
   private rules: RulesStatus = "loading";
   private rulesError: string = "";
   private dirty: boolean = true;
@@ -126,8 +128,9 @@ export class MapTracker implements TrackerRuntime {
   }
 
   /** Takes what the world's rules allow. */
-  setReach({ normal, glitched, entrances, map }: Reach): void {
+  setReach({ normal, glitched, entrances, canGlitch, map }: Reach): void {
     this.entrances = entrances;
+    this.canGlitch = canGlitch;
     this.firstMap = [...this.maps.keys()][map] ?? "";
     this.reach = new Map<number, Level>([
       ...glitched.map((id: number): [number, Level] => [id, LEVEL.SequenceBreak]),
@@ -195,6 +198,14 @@ export class MapTracker implements TrackerRuntime {
       items: [],
       codes: {},
       pins,
+      legend: this.reach
+        ? legendFor(pins, {
+            none: true,
+            inspect: false,
+            sequenceBreak: this.canGlitch,
+            hints: true,
+          })
+        : PLAIN_LEGEND,
       noMatch: this.roomIds.size > 0 && pins.length === 0,
       firstMap: this.firstMap,
       rules: this.rules,

@@ -65,6 +65,24 @@ export function parseRules(value: JsonValue | undefined): Rules {
   return parsed.length === 0 ? null : parsed;
 }
 
+/** What can make rules give more than reachable or not. */
+export type RulesUse = {
+  optional: boolean;
+  inspect: boolean;
+  /** Takes a level from a Lua function, which can be any. */
+  scripted: boolean;
+};
+
+export function rulesUse(rules: Rules): RulesUse {
+  const terms: Term[] = rules ?? [];
+  const all: Rule[] = terms.flatMap((term: Term): Rule[] => term.rules);
+  return {
+    optional: all.some((rule: Rule): boolean => rule.optional),
+    inspect: terms.some((term: Term): boolean => term.inspectOnly),
+    scripted: all.some((rule: Rule): boolean => rule.text.startsWith("^$")),
+  };
+}
+
 /** Splits "name:3" into "name" and 3. */
 function splitCount(text: string): [string, number | null] {
   const match: RegExpExecArray | null = /^(.*):(\d+)$/.exec(text);

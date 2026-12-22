@@ -19,9 +19,10 @@ import {
   type MapPlace,
   type SectionNode,
 } from "@/lib/poptracker/locations";
+import { legendFor, type Possible } from "@/lib/poptracker/legend";
 import { pinMark } from "@/lib/poptracker/marks";
 import { PRELUDE } from "@/lib/poptracker/prelude";
-import { rulesLevel, type RuleHost, type Rules } from "@/lib/poptracker/rules";
+import { rulesLevel, rulesUse, type RuleHost, type Rules, type RulesUse } from "@/lib/poptracker/rules";
 import {
   LEVEL,
   type ApHint,
@@ -159,6 +160,10 @@ export class Tracker {
   private readonly levelCache: Map<string, Level> = new Map<string, Level>();
   private readonly callCache: Map<string, number | boolean> = new Map<string, number | boolean>();
   private readonly visiting: Set<string> = new Set<string>();
+  /** Until the pack adds more locations. */
+  private possibleLevels: Omit<Possible, "hints"> | null = null;
+  /** Whether the pack says where any of the room's locations is. */
+  private canPlaceHints: boolean = false;
   private lastSettle: number = Date.now();
   /** Whether the page needs a new state. */
   private dirty: boolean = true;
@@ -226,6 +231,10 @@ export class Tracker {
       seed: info.seed,
       checked: info.checked,
       missing: info.missing,
+    });
+    this.canPlaceHints = [...info.checked, ...info.missing].some((id: number): boolean => {
+      const paths: unknown = this.api().locationSections(id);
+      return Array.isArray(paths) && paths.length > 0;
     });
     this.settle();
   }
@@ -296,7 +305,48 @@ export class Tracker {
         badgeColor: view.badgeColor,
       });
     }
-    return { items, codes: this.layoutCodes(), pins: this.pins(this.hintsBySection()), noMatch: false, firstMap: "", rules: "ready", rulesError: "" };
+    const pins: PinView[] = this.pins(this.hintsBySection());
+    return {
+      items,
+      codes: this.layoutCodes(),
+      pins,
+      legend: legendFor(pins, this.possible()),
+      noMatch: false,
+      firstMap: "",
+      rules: "ready",
+      rulesError: "",
+    };
+  }
+
+  private possible(): Possible {
+    this.possibleLevels ??= this.findPossibleLevels();
+    return {
+      ...this.possibleLevels,
+      hints: this.canPlaceHints || this.highlights.size > 0,
+    };
+  }
+
+  /** What the pack's rules and scripts can give, as far as their text tells. */
+  private findPossibleLevels(): Omit<Possible, "hints"> {
+    const rules: Rules[] = this.locations.flatMap((location: LocationNode): Rules[] => [
+      location.access,
+      ...location.sections.map((section: SectionNode): Rules => section.access),
+    ]);
+    const uses: RulesUse[] = rules.map(rulesUse);
+    const isScripted: boolean = uses.some(({ scripted }: RulesUse): boolean => scripted);
+    const inScripts = (name: string): boolean =>
+      isScripted &&
+      [...this.files].some(
+        ([path, text]: [string, string]): boolean =>
+          path.endsWith(".lua") && text.includes(`AccessibilityLevel.${name}`),
+      );
+    return {
+      none: rules.some((rule: Rules): boolean => rule !== null),
+      inspect: uses.some(({ inspect }: RulesUse): boolean => inspect) || inScripts("Inspect"),
+      sequenceBreak:
+        uses.some(({ optional }: RulesUse): boolean => optional) ||
+        inScripts("SequenceBreak"),
+    };
   }
 
   /** The item behind each code that the layouts show. */
@@ -624,6 +674,7 @@ export class Tracker {
       addLocations: (path: unknown): boolean => {
         const raw: JsonValue | undefined = this.readJson(String(path));
         if (raw === undefined) return false;
+        this.possibleLevels = null;
         for (const location of readLocations(raw)) {
           this.locations.push(location);
           if (!this.locationsById.has(location.id)) {
