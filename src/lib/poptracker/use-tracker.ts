@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 
 import { getHintStore, type HintSnapshot, type HintStore, type RoomHint } from "@/lib/hint-store";
 
-import { openPack, type Pack } from "@/lib/poptracker/pack";
+import { openPack, readZipKind, type Pack, type ZipKind } from "@/lib/poptracker/pack";
 import {
   forgetPack,
   loadSavedPack,
@@ -33,7 +33,39 @@ export type LogLine = { line: string; isError: boolean };
 
 export type TrackerStatus = "searching" | "empty" | "starting" | "ready" | "failed";
 
-type Opened = { pack: Pack; fileName: string; bytes: Uint8Array; variant: string };
+type ChosenFile = { name: string; bytes: Uint8Array };
+
+type Opened = SavedPack & { pack: Pack };
+
+/** Opens the chosen files: a pack, a world with a map, or the pictures of a world's map. */
+function openFiles(
+  files: ChosenFile[],
+  current: Opened | null,
+  asPictures: boolean,
+): Opened {
+  const kinds: ZipKind[] = files.map(({ bytes }: ChosenFile): ZipKind => readZipKind(bytes));
+  const main: ChosenFile | undefined = files[kinds.indexOf("world")] ?? files[kinds.indexOf("pack")];
+  const other: ChosenFile | undefined = files.find((file: ChosenFile): boolean => file !== main);
+
+  // A PopTracker pack can hold the pictures too.
+  const pictures: ChosenFile | undefined = kinds.includes("world") ? other : asPictures ? files[0] : other;
+  if (!kinds.includes("world") && current?.pack.world && pictures) {
+    const pack: Pack = openPack(current.bytes, pictures.bytes);
+    if (!pack.needsPictures || !main) return { ...current, pack, pictures: pictures.bytes };
+    pack.close();
+  }
+
+  const chosen: ChosenFile | undefined = main ?? files[0];
+  if (!chosen) throw new Error("No file was chosen.");
+  const pack: Pack = openPack(chosen.bytes, other?.bytes);
+  return {
+    pack,
+    fileName: chosen.name,
+    bytes: chosen.bytes,
+    variant: pack.manifest.variants[0]?.id ?? "",
+    pictures: pack.world ? other?.bytes : undefined,
+  };
+}
 
 export type TrackerSession = {
   status: TrackerStatus;
@@ -47,14 +79,15 @@ export type TrackerSession = {
   layout: PackLayout | null;
   state: TrackerState | null;
   logs: LogLine[];
-  choose: (file: File) => void;
+  /** Opens files. With asPictures, a pack may fill in the open world's pictures. */
+  choose: (files: File[], asPictures: boolean) => void;
   setVariant: (variant: string) => void;
   remove: () => void;
   click: (item: number, button: ClickButton) => void;
 };
 
 function toApItem(item: Item, index: number): ApItem {
-  return { index, id: item.id, name: item.name, player: item.sender.slot };
+  return { index, id: item.id, name: item.name, player: item.sender.slot, flags: item.flags, location: item.locationId };
 }
 
 /** Runs a PopTracker pack for the connected player, fed by the room. */
@@ -84,7 +117,7 @@ export function useTracker(client: Client): TrackerSession {
     loadSavedPack(game)
       .then((saved: SavedPack | null): void => {
         if (cancelled || !saved) return;
-        setOpened({ pack: openPack(saved.bytes), ...saved });
+        setOpened({ pack: openPack(saved.bytes, saved.pictures), ...saved });
       })
       .catch((): void => undefined)
       .finally((): void => {
@@ -155,6 +188,7 @@ export function useTracker(client: Client): TrackerSession {
         checked: client.room.checkedLocations,
         missing: client.room.missingLocations,
         game,
+        slotName: self.name,
         itemNames: { ...names?.reverseItemTable },
         locationNames: { ...names?.reverseLocationTable },
       });
@@ -216,8 +250,10 @@ export function useTracker(client: Client): TrackerSession {
     post({
       type: "load",
       files: pack.texts,
+      world: pack.world,
       variant,
       // Served by this app, not fetched from the library's default CDN.
+      python: new URL("/python/", window.location.href).href,
       wasm: new URL("../../../node_modules/wasmoon/dist/glue.wasm", import.meta.url).href,
     });
     // The worker is ready to take clicks from here.
@@ -234,43 +270,41 @@ export function useTracker(client: Client): TrackerSession {
     };
   }, [client, game, pack, variant]);
 
+  const save = useCallback(
+    ({ fileName, bytes, variant: chosen, pictures }: Opened): void => {
+      savePack(game, { fileName, bytes, variant: chosen, pictures }).catch((): void => undefined);
+    },
+    [game],
+  );
+
   const choose = useCallback(
-    (file: File): void => {
-      file
-        .arrayBuffer()
-        .then((buffer: ArrayBuffer): void => {
-          const bytes: Uint8Array = new Uint8Array(buffer);
-          let next: Pack;
-          try {
-            next = openPack(bytes);
-          } catch (reason: unknown) {
-            setPickError(reason instanceof Error ? reason.message : String(reason));
-            return;
-          }
-          const saved: SavedPack = {
-            fileName: file.name,
-            bytes,
-            variant: next.manifest.variants[0]?.id ?? "",
-          };
-          show({ pack: next, ...saved });
-          savePack(game, saved).catch((): void => undefined);
+    (files: File[], asPictures: boolean): void => {
+      Promise.all(
+        files.map(async (file: File): Promise<ChosenFile> => ({
+          name: file.name,
+          bytes: new Uint8Array(await file.arrayBuffer()),
+        })),
+      )
+        .then((chosen: ChosenFile[]): void => {
+          const next: Opened = openFiles(chosen, opened, asPictures);
+          show(next);
+          save(next);
         })
-        .catch((): void => {
-          setPickError("Couldn't read this file.");
+        .catch((reason: unknown): void => {
+          setPickError(reason instanceof Error ? reason.message : "Couldn't read this file.");
         });
     },
-    [game, show],
+    [opened, save, show],
   );
 
   const setVariant = useCallback(
     (next: string): void => {
       if (!opened || next === opened.variant) return;
-      show({ ...opened, variant: next });
-      savePack(game, { fileName: opened.fileName, bytes: opened.bytes, variant: next }).catch(
-        (): void => undefined,
-      );
+      const changed: Opened = { ...opened, variant: next };
+      show(changed);
+      save(changed);
     },
-    [game, opened, show],
+    [opened, save, show],
   );
 
   const remove = useCallback((): void => {

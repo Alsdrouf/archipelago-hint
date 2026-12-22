@@ -8,7 +8,7 @@ const eslintConfig: Linter.Config[] = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    files: ["**/*.ts", "**/*.tsx"],
+    files: ["**/*.ts", "**/*.tsx", "**/*.mts"],
     extends: [tseslint.configs.strictTypeChecked],
     languageOptions: {
       parserOptions: {
@@ -35,6 +35,8 @@ const eslintConfig: Linter.Config[] = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Copied from node_modules.
+    "public/python/**",
   ]),
 ]);
 

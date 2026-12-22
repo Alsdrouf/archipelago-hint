@@ -10,6 +10,9 @@
 !.yarn/releases
 !.yarn/versions
 
+# copied from node_modules by scripts/copy-pyodide.mts
+/public/python/pyodide/
+
 # testing
 /coverage
 

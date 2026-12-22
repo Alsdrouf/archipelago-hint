@@ -13,12 +13,12 @@ function hasFiles(event: DragEvent): boolean {
   return event.dataTransfer.types.includes("Files");
 }
 
-/** Takes a pack's zip dropped anywhere on its children. */
+/** Takes zips dropped anywhere on its children. */
 export function PackDrop({
-  onFile,
+  onFiles,
   children,
 }: {
-  onFile: (file: File) => void;
+  onFiles: (files: File[]) => void;
   children: ReactNode;
 }): ReactElement {
   const [isOver, setIsOver] = useState<boolean>(false);
@@ -50,8 +50,8 @@ export function PackDrop({
         event.preventDefault();
         depth.current = 0;
         setIsOver(false);
-        const file: File | undefined = event.dataTransfer.files[0];
-        if (file) onFile(file);
+        const files: File[] = [...event.dataTransfer.files];
+        if (files.length > 0) onFiles(files);
       }}
     >
       {children}
@@ -71,7 +71,7 @@ export function PackDrop({
             minHeight: 120,
           }}
         >
-          <Text fw={600}>Drop the pack&apos;s zip to open it</Text>
+          <Text fw={600}>Drop the pack or .apworld to open it</Text>
         </Box>
       )}
     </Box>

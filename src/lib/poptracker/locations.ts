@@ -141,16 +141,20 @@ export function readLocations(
   return into;
 }
 
-/** Reads a maps file. */
-export function readMaps(raw: JsonValue): MapView[] {
+/** Reads a maps file. The sizes are for maps that don't set their own. */
+export function readMaps(
+  raw: JsonValue,
+  defaultSize = 24,
+  defaultBorder = 2,
+): MapView[] {
   return asArray(raw)
     .filter(isObject)
     .map(
       (map: JsonObject): MapView => ({
         name: asString(map.name),
         image: asString(map.img),
-        locationSize: asNumber(map.location_size, 24),
-        borderThickness: asNumber(map.location_border_thickness, 2),
+        locationSize: asNumber(map.location_size, defaultSize),
+        borderThickness: asNumber(map.location_border_thickness, defaultBorder),
         shape: readShape(map.location_shape) ?? "rect",
       }),
     );

@@ -18,4 +18,5 @@ services:
             - .git/
             - .next/
             - node_modules/
+            - public/python/pyodide/
             - package-lock.json

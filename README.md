@@ -65,11 +65,12 @@ with `type`, `from`, `item` and `location`.
 
 The tracker tab opens a [PopTracker](https://github.com/black-sliver/PopTracker)
 pack's zip for your game (pick it, or drop it on the tab) and shows its layout: items, maps, and each location in
-green (reachable), orange (partly), yellow (sequence break), blue (can be looked
+green (reachable), half green and half red (partly), yellow (sequence break), blue (can be looked
 at), red (not reachable) or grey (done). It follows your items and checks from the
 room, as PopTracker's Archipelago tracking does. Click an item to go forward and
 right click to go back, for things the room doesn't track. A star marks locations
-that hold a hint not found yet (yellow when someone marked it as a priority, white otherwise), and the location's popup says which item and for whom.
+that hold a hint not found yet (yellow when someone marked it as a priority, white otherwise; purple and black when they can't be reached yet), and the location's popup says which item and for whom.
+The popup opens when the mouse is on a location, unless "Details on hover" is off, and a click keeps it open.
 This works for packs that list their locations in `LOCATION_MAPPING`, as most
 Archipelago packs do, and also shows locations that a pack highlights itself. The pack is kept in your
 browser (IndexedDB), one per game, and is never uploaded.
@@ -80,6 +81,27 @@ connection or the saved password, but only open packs you trust. Most of
 PopTracker's pack interface is there. Not supported yet: game memory and UAT
 tracking (the room does that job here), pinned locations, marking checks by hand,
 and sending checks for manual games.
+
+For a game without a pack, the tab can open its `.apworld` instead, if it has a
+[Universal Tracker](https://github.com/FarisTheAncient/Archipelago/tree/tracker/worlds/tracker)
+map. Many worlds keep the map's pictures in a separate zip: add it when the tab
+asks, or drop both files together. Without it, the locations show on an empty
+background.
+
+What's reachable then comes from the world's own Python rules. They run in the
+same kind of web worker with [Pyodide](https://pyodide.org), never on the server,
+but only open worlds you trust. The world is rebuilt from the room's slot data, so
+this only works for worlds that Universal Tracker can follow without the player's
+YAML file (`ut_can_gen_without_yaml`). For the others, checks are only blue (not
+done) or grey (done). Entrances on the map are
+diamonds, colored as in Universal Tracker: grey when you can reach them and it's
+known where they lead, green when it isn't known, and red when any can't be reached. Not
+supported: events, and maps that switch by themselves while you play.
+
+`public/python/archipelago.zip` holds the part of
+[Archipelago](https://github.com/ArchipelagoMW/Archipelago) (MIT) that the rules
+need and a few Python libraries, with their licenses. To update it, change the
+version in `scripts/build-archipelago.mts` and run `npm run python:archipelago`.
 
 The open tab, the searches and the views are kept in the page's address, so they
 survive a refresh and can be bookmarked. Room details are never put in it.

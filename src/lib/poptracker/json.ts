@@ -5,6 +5,15 @@ import type { JsonObject, JsonValue } from "@/lib/poptracker/types";
  * trailing commas.
  */
 export function parseLenientJson(text: string): JsonValue {
+  try {
+    // Much faster, for files that are plain JSON.
+    return JSON.parse(text) as JsonValue;
+  } catch {
+    return parseLoosely(text);
+  }
+}
+
+function parseLoosely(text: string): JsonValue {
   let out: string = "";
   let index: number = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   while (index < text.length) {

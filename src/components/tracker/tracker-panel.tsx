@@ -14,11 +14,18 @@ import {
   SegmentedControl,
   Select,
   Stack,
+  Switch,
   Text,
 } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
 import type { Client } from "archipelago.js";
-import { useCallback, useMemo, useState, type ReactElement } from "react";
+import {
+  useCallback,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type ReactElement,
+} from "react";
 
 import { PackDrop } from "@/components/tracker/pack-drop";
 import { LayoutNode, ROOT_LAYOUTS } from "@/components/tracker/tracker-layout";
@@ -32,6 +39,7 @@ import {
   type TrackerSession,
 } from "@/lib/poptracker/use-tracker";
 import type { Manifest } from "@/lib/poptracker/types";
+import { useTrackerSettings } from "@/lib/tracker-settings";
 
 const ZOOMS: { value: string; label: string }[] = [
   { value: "0.5", label: "S" },
@@ -42,16 +50,20 @@ const ZOOMS: { value: string; label: string }[] = [
 function PickPack({
   session,
   label,
+  asPictures = false,
 }: {
   session: TrackerSession;
   label: string;
+  /** Picks the zip with the open world's map pictures. */
+  asPictures?: boolean;
 }): ReactElement {
   return (
     <FileButton
-      onChange={(file: File | null): void => {
-        if (file) session.choose(file);
+      multiple
+      onChange={(files: File[]): void => {
+        if (files.length > 0) session.choose(files, asPictures);
       }}
-      accept=".zip,application/zip"
+      accept=".zip,.apworld,application/zip"
     >
       {(props: { onClick: () => void }): ReactElement => (
         <Button variant="default" size="xs" {...props}>
@@ -112,12 +124,17 @@ function EmptyTracker({
 }): ReactElement {
   return (
     <Stack align="center" gap="sm" py="xl" maw={560} mx="auto" ta="center">
-      <Text fw={600}>Show a PopTracker pack for {game}</Text>
+      <Text fw={600}>Show a map for {game}</Text>
       <Text size="sm" c="dimmed">
-        Choose or drop a pack&apos;s zip here. It stays in this browser and
-        isn&apos;t uploaded. The tracker follows your items and checks from the
-        room. Packs run their own scripts, kept apart from this page, but only
-        open packs you trust.
+        Choose or drop a PopTracker pack&apos;s zip here. It stays in this
+        browser and isn&apos;t uploaded. The tracker follows your items and
+        checks from the room. Packs run their own scripts, kept apart from this
+        page, but only open packs you trust.
+      </Text>
+      <Text size="sm" c="dimmed">
+        No pack for this game? Its .apworld may have a Universal Tracker map.
+        The world&apos;s own Python code then tells what you can reach, if it
+        supports tracking without a YAML file.
       </Text>
       <PickPack session={session} label="Open a pack" />
       {session.pickError !== "" && (
@@ -129,11 +146,15 @@ function EmptyTracker({
   );
 }
 
-/** A PopTracker pack for the connected player's game. A zip can be dropped on it. */
+/** A map for the connected player's game. Its files can be dropped on it. */
 export function TrackerPanel({ client }: { client: Client }): ReactElement {
   const session: TrackerSession = useTracker(client);
   return (
-    <PackDrop onFile={session.choose}>
+    <PackDrop
+      onFiles={(files: File[]): void => {
+        session.choose(files, session.pack?.needsPictures ?? false);
+      }}
+    >
       <TrackerBody client={client} session={session} />
     </PackDrop>
   );
@@ -151,6 +172,7 @@ function TrackerBody({
     key: "archipelago-hint:tracker-zoom",
     defaultValue: "0.75",
   });
+  const { detailsOnHover, setDetailsOnHover } = useTrackerSettings();
   const [chosenRoot, setChosenRoot] = useState<string>("");
   const { pack, layout, state, click }: TrackerSession = session;
 
@@ -238,6 +260,14 @@ function TrackerBody({
               }}
             />
           )}
+          <Switch
+            size="xs"
+            label="Details on hover"
+            checked={detailsOnHover}
+            onChange={(event: ChangeEvent<HTMLInputElement>): void =>
+              setDetailsOnHover(event.currentTarget.checked)
+            }
+          />
           <SegmentedControl
             aria-label="Size"
             size="xs"
@@ -261,6 +291,37 @@ function TrackerBody({
       {session.pickError !== "" && (
         <Alert color="red" variant="light">
           {session.pickError}
+        </Alert>
+      )}
+      {state?.noMatch && (
+        <Alert color="yellow" variant="light" title="No checks on this map">
+          {isOtherGame
+            ? `This map is for ${manifest.gameName}, but you're connected as a ${game} player. Connect with your ${manifest.gameName} slot to see its checks.`
+            : "None of your checks in this room match this map's locations. It may be for another version of the game's world."}
+        </Alert>
+      )}
+      {context && !state?.noMatch && state?.rules === "loading" && (
+        <Group gap="xs">
+          <Loader size="xs" />
+          <Text size="sm" c="dimmed">
+            Working out what you can reach…
+          </Text>
+        </Group>
+      )}
+      {!state?.noMatch && state?.rules === "unavailable" && (
+        <Alert color="gray" variant="light" title="Can't tell what you can reach">
+          {state.rulesError} The map still shows what&apos;s done and hinted.
+        </Alert>
+      )}
+      {pack.needsPictures && (
+        <Alert color="yellow" variant="light" title="Map pictures are missing">
+          <Stack gap="xs" align="flex-start">
+            <Text size="sm">
+              This world keeps them in a separate zip, which its author usually
+              shares next to the .apworld. Drop it here or choose it.
+            </Text>
+            <PickPack session={session} label="Add pictures" asPictures />
+          </Stack>
         </Alert>
       )}
       {session.status === "failed" && (

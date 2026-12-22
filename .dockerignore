@@ -1,6 +1,7 @@
 .git
 .next
 node_modules
+public/python/pyodide
 .env*
 Dockerfile
 docker-compose*.yml

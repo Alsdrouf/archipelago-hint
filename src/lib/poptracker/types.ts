@@ -3,10 +3,14 @@
  * crosses, so a pack's scripts never see the page or the connection.
  */
 
-/** PopTracker's AccessibilityLevel values, worst to best. */
+/**
+ * PopTracker's AccessibilityLevel values, worst to best. Unknown is this app's
+ * own, for maps without rules.
+ */
 export const LEVEL = {
   None: 0,
   Partial: 1,
+  Unknown: 2,
   Inspect: 3,
   SequenceBreak: 5,
   Normal: 6,
@@ -52,8 +56,13 @@ export type SectionHint = {
   priority: boolean;
 };
 
-/** The star on a location: a hint, or a hint someone marked as a priority. */
-export type PinMark = "none" | "hint" | "priority";
+/** The star on a location: a hint, or a hint someone marked as a priority. Blocked ones can't be reached yet. */
+export type PinMark =
+  | "none"
+  | "hint"
+  | "hint-blocked"
+  | "priority"
+  | "priority-blocked";
 
 export type SectionView = {
   /** "Location/Sub location/Section", as packs write it after "@". */
@@ -70,6 +79,8 @@ export type SectionView = {
   hints: SectionHint[];
   /** PopTracker's Highlight, which a pack can set: 0 is none. */
   highlight: number;
+  /** The region behind it, when this is an entrance and not a check. */
+  leadsTo: string | null;
 };
 
 export type MapShape = "rect" | "diamond";
@@ -117,11 +128,47 @@ export type PackLayout = {
   classes: JsonObject;
 };
 
+/** A Universal Tracker map: map and location files. The rules are the world's code. */
+export type WorldMap = {
+  /** The text of each maps file. */
+  maps: string[];
+  /** The text of each locations file. */
+  locations: string[];
+  /** "Location/Section" to location id, where the names differ. */
+  names: Record<string, number>;
+  /** The .apworld itself, whose Python code has the rules. */
+  archive: Uint8Array;
+  /** The world's folder in it, or empty when it can't be run. */
+  module: string;
+};
+
+/** Whether it's known what can be reached. */
+export type RulesStatus = "ready" | "loading" | "unavailable";
+
+/** What a world's rules allow, as logic.py writes it. */
+export type Reach = {
+  /** Location ids. */
+  normal: number[];
+  /** Location ids that need glitches. */
+  glitched: number[];
+  /** By name: 0 not reachable, 1 reachable or 2 with glitches, and the region behind it. */
+  entrances: Record<string, [level: number, region: string]>;
+  /** Which map to show first, or -1. */
+  map: number;
+};
+
 export type TrackerState = {
   items: ItemView[];
   /** Item code to the id of the item that provides it. */
   codes: Record<string, number>;
   pins: PinView[];
+  /** None of the player's checks are on this map, so it's likely another game's. */
+  noMatch: boolean;
+  /** The map to show until the player picks one, or empty. */
+  firstMap: string;
+  rules: RulesStatus;
+  /** Why the rules are unavailable. */
+  rulesError: string;
 };
 
 export type ClickButton = "left" | "right";
@@ -137,6 +184,10 @@ export type ApItem = {
   name: string;
   /** Who found it. */
   player: number;
+  /** Archipelago's item flags. */
+  flags: number;
+  /** Where it was. */
+  location: number;
 };
 
 export type ToWorker =
@@ -145,7 +196,11 @@ export type ToWorker =
       /** Text files of the pack, by path from its top folder. */
       files: Record<string, string>;
       variant: string;
+      /** Shown instead of running a pack's scripts. */
+      world: WorldMap | null;
       wasm: string;
+      /** Address of the Python files, for a world's rules. */
+      python: string;
     }
   | {
       type: "connect";
@@ -157,6 +212,7 @@ export type ToWorker =
       checked: number[];
       missing: number[];
       game: string;
+      slotName: string;
       itemNames: Record<number, string>;
       locationNames: Record<number, string>;
     }

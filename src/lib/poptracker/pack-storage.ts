@@ -10,6 +10,8 @@ export type SavedPack = {
   fileName: string;
   bytes: Uint8Array;
   variant: string;
+  /** The zip with the map pictures, for a world's map. */
+  pictures?: Uint8Array | undefined;
 };
 
 function isSavedPack(value: unknown): value is SavedPack {
@@ -18,7 +20,8 @@ function isSavedPack(value: unknown): value is SavedPack {
   return (
     typeof record.fileName === "string" &&
     record.bytes instanceof Uint8Array &&
-    typeof record.variant === "string"
+    typeof record.variant === "string" &&
+    (record.pictures === undefined || record.pictures instanceof Uint8Array)
   );
 }
 

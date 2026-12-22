@@ -37,16 +37,32 @@ export function useTrackerContext(): TrackerContextValue {
   return value;
 }
 
-type LevelLook = { label: string; color: string };
+export type LevelLook = { label: string; color: string };
 
-/** PopTracker's colors for each level, with words for them. */
+const REACHABLE: string = "var(--mantine-color-green-6)";
+const NOT_REACHABLE: string = "var(--mantine-color-red-7)";
+
+/**
+ * Words and a CSS background for each level. Partly reachable is split
+ * diagonally; a box that is itself turned sets --split-angle to make up for it.
+ */
 export const LEVEL_LOOKS: Record<Level, LevelLook> = {
-  [LEVEL.Normal]: { label: "Reachable", color: "var(--mantine-color-green-6)" },
-  [LEVEL.Partial]: { label: "Partly reachable", color: "var(--mantine-color-orange-6)" },
+  [LEVEL.Normal]: { label: "Reachable", color: REACHABLE },
+  [LEVEL.Unknown]: { label: "Not done", color: "var(--mantine-color-blue-6)" },
+  [LEVEL.Partial]: {
+    label: "Partly reachable",
+    color: `linear-gradient(var(--split-angle, 135deg), ${REACHABLE} 50%, ${NOT_REACHABLE} 50%) border-box`,
+  },
   [LEVEL.SequenceBreak]: { label: "Sequence break", color: "var(--mantine-color-yellow-5)" },
   [LEVEL.Inspect]: { label: "Can be looked at", color: "var(--mantine-color-blue-6)" },
-  [LEVEL.None]: { label: "Not reachable", color: "var(--mantine-color-red-7)" },
+  [LEVEL.None]: { label: "Not reachable", color: NOT_REACHABLE },
   [LEVEL.Cleared]: { label: "Done", color: "var(--mantine-color-gray-6)" },
+};
+
+/** Entrances that can be reached are grey once it's known where they lead. */
+export const KNOWN_ENTRANCE_LOOK: LevelLook = {
+  label: "Reachable",
+  color: LEVEL_LOOKS[LEVEL.Cleared].color,
 };
 
 type Layer = { url: string; filter: string };

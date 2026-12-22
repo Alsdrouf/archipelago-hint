@@ -19,6 +19,7 @@ import {
   type MapPlace,
   type SectionNode,
 } from "@/lib/poptracker/locations";
+import { pinMark } from "@/lib/poptracker/marks";
 import { PRELUDE } from "@/lib/poptracker/prelude";
 import { rulesLevel, type RuleHost, type Rules } from "@/lib/poptracker/rules";
 import {
@@ -34,7 +35,6 @@ import {
   type MapView,
   type PackLayout,
   type PinView,
-  type PinMark,
   type SectionHint,
   type SectionView,
   type TrackerState,
@@ -116,6 +116,22 @@ function forLua(value: JsonValue): JsonValue | undefined {
 function normalizePath(path: string): string {
   return path.replace(/\\/g, "/").replace(/^(\.\/|\/)+/, "");
 }
+
+/** What the worker asks of a tracker, whichever kind of map it shows. */
+export type TrackerRuntime = Pick<
+  Tracker,
+  | "close"
+  | "layout"
+  | "takeDirty"
+  | "connect"
+  | "receive"
+  | "check"
+  | "retrieved"
+  | "setReply"
+  | "setHints"
+  | "click"
+  | "state"
+>;
 
 /** A PopTracker pack running against one player's Archipelago state. */
 export class Tracker {
@@ -280,7 +296,7 @@ export class Tracker {
         badgeColor: view.badgeColor,
       });
     }
-    return { items, codes: this.layoutCodes(), pins: this.pins(this.hintsBySection()) };
+    return { items, codes: this.layoutCodes(), pins: this.pins(this.hintsBySection()), noMatch: false, firstMap: "", rules: "ready", rulesError: "" };
   }
 
   /** The item behind each code that the layouts show. */
@@ -394,6 +410,7 @@ export class Tracker {
         .filter((id: number): boolean => id > 0),
       hints: hints.get(section.id) ?? [],
       highlight: this.highlights.get(section.id) ?? 0,
+      leadsTo: null,
     };
   }
 
@@ -741,7 +758,7 @@ export class Tracker {
 }
 
 /** One color for a location from its sections that are left. */
-function pinLevel(sections: SectionView[]): Level {
+export function pinLevel(sections: SectionView[]): Level {
   const open: SectionView[] = sections.filter((section: SectionView): boolean => section.left > 0);
   if (open.length === 0) return LEVEL.Cleared;
   const levels: Level[] = open.map((section: SectionView): Level => section.level);
@@ -753,22 +770,4 @@ function pinLevel(sections: SectionView[]): Level {
   if (any((level: Level): boolean => level >= LEVEL.SequenceBreak)) return LEVEL.Partial;
   if (any((level: Level): boolean => level === LEVEL.Inspect)) return LEVEL.Inspect;
   return LEVEL.None;
-}
-
-/**
- * A priority star wins over a plain one. Only checks still left count. A pack's
- * Highlight.Priority gives a plain star: most packs set it on every hint for a
- * progression item, not on the ones that players marked.
- */
-function pinMark(sections: readonly SectionView[]): PinMark {
-  const open: SectionView[] = sections.filter((section: SectionView): boolean => section.left > 0);
-  if (
-    open.some((section: SectionView): boolean =>
-      section.hints.some((hint: SectionHint): boolean => hint.priority),
-    )
-  )
-    return "priority";
-  if (open.some((section: SectionView): boolean => section.hints.length > 0 || section.highlight > 0))
-    return "hint";
-  return "none";
 }
