@@ -24,11 +24,12 @@ import {
   type EntryYaml,
   type GameChoice,
   type GameForm,
+  type NewGeneration,
   type NewLobby,
   type ReadyChange,
 } from "../contract.js";
 import { parse } from "../shared/parse.js";
-import { LobbyService } from "./lobby.service.js";
+import { LobbyService, MAX_ENTRIES } from "./lobby.service.js";
 import { gamesPerPlayer, previousRoom, roomName } from "./room-fields.js";
 import { RoomsService } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
@@ -43,6 +44,9 @@ const yamlBody: z.ZodType<EntryYaml> = z.strictObject({
 });
 const readyBody: z.ZodType<ReadyChange> = z.strictObject({
   isReady: z.boolean(),
+});
+const generationBody: z.ZodType<NewGeneration> = z.strictObject({
+  notReady: z.array(z.int()).max(MAX_ENTRIES).default([]),
 });
 
 @Controller()
@@ -143,8 +147,8 @@ export class LobbyController {
 
   @Post("rooms/:id/generation")
   @HttpCode(202)
-  generate(@Param("id") id: string): Promise<void> {
-    return this.lobby.generate(id);
+  generate(@Param("id") id: string, @Body() body: unknown): Promise<void> {
+    return this.lobby.generate(id, parse(generationBody, body ?? {}).notReady);
   }
 
   @Delete("rooms/:id/generation")

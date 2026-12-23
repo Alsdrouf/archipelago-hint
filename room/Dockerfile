@@ -9,6 +9,14 @@ ADD https://github.com/ArchipelagoMW/Archipelago/archive/refs/tags/${ARCHIPELAGO
 WORKDIR /archipelago
 RUN tar -xzf /source.tar.gz --strip-components=1
 
+# The faster way to look up items, for making games and for the server.
+FROM python:3.13 AS speedups
+WORKDIR /archipelago
+COPY --from=source /archipelago/requirements.txt /archipelago/_speedups.pyx /archipelago/intset.h ./
+RUN grep -E '^(cython|cymem)==' requirements.txt > needed.txt \
+  && pip install --no-cache-dir "setuptools<81" -r needed.txt \
+  && cythonize -i _speedups.pyx
+
 # What the games need to be generated. Some of it has to be compiled.
 FROM python:3.13 AS packages
 WORKDIR /archipelago
@@ -22,8 +30,7 @@ RUN set -e; for list in requirements.txt worlds/*/requirements.txt; do \
     grep -vE '^(PyMemoryEditor|Pymem|dolphin-memory-engine|kivy|kivymd)' "$list" > /needed.txt || continue; \
     /packages/bin/pip install --no-cache-dir --disable-pip-version-check -q -r /needed.txt; \
   done
-# Makes generating faster.
-RUN /packages/bin/cythonize -i _speedups.pyx
+COPY --from=speedups /archipelago/_speedups*.so ./
 
 FROM python:3.13-slim AS generator
 WORKDIR /archipelago
@@ -47,12 +54,13 @@ WORKDIR /archipelago
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 SKIP_REQUIREMENTS_UPDATE=1
 # Only what the server needs, in the versions that Archipelago asks for.
 COPY --from=source /archipelago/requirements.txt ./
-RUN grep -E '^(colorama|websockets|PyYAML|jellyfish|jinja2|schema|platformdirs|certifi|typing_extensions|pathspec|orjson)==' requirements.txt > needed.txt \
+RUN grep -E '^(colorama|websockets|PyYAML|jellyfish|jinja2|schema|platformdirs|certifi|typing_extensions|pathspec|orjson|cymem)==' requirements.txt > needed.txt \
   && pip install --no-cache-dir -r needed.txt
 COPY --from=source /archipelago/LICENSE /archipelago/MultiServer.py /archipelago/ModuleUpdate.py \
   /archipelago/NetUtils.py /archipelago/Utils.py /archipelago/BaseClasses.py \
   /archipelago/Options.py /archipelago/settings.py ./
 COPY --from=source /archipelago/apmw ./apmw
+COPY --from=speedups /archipelago/_speedups*.so ./
 COPY serve.py read_game.py goals.py activity.py ./
 RUN python -m compileall -q .
 # The part of the system that may be written to is in memory.

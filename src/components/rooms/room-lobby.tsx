@@ -42,14 +42,8 @@ type RoomLobbyProps = {
   onChange: () => void;
 };
 
-/** What everyone still has to do, or null when the game can be made. */
-function describeWait(entries: LobbyEntry[]): string | null {
-  if (entries.length === 0) return "Nobody has added a game yet.";
-  const names: string[] = entries
-    .filter(({ isReady }: LobbyEntry): boolean => !isReady)
-    .map(({ name }: LobbyEntry): string => name);
-  return names.length === 0 ? null : `Waiting for ${names.join(", ")}.`;
-}
+const joinNames = (entries: LobbyEntry[]): string =>
+  entries.map(({ name }: LobbyEntry): string => name).join(", ");
 
 /** Where players add their settings, until the game is made of them. */
 export function RoomLobby({
@@ -60,6 +54,8 @@ export function RoomLobby({
   /** The one that is changed, or "new". */
   const [editing, setEditing] = useState<LobbyEntry | "new" | null>(null);
   const [removing, setRemoving] = useState<LobbyEntry | null>(null);
+  /** Whether to ask about making the game before everyone is ready. */
+  const [asking, setAsking] = useState<boolean>(false);
   const [sending, setSending] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const path = `/rooms/${room.id}`;
@@ -68,7 +64,10 @@ export function RoomLobby({
   const own: LobbyEntry[] = lobby.entries.filter(
     ({ isOwn }: LobbyEntry): boolean => isOwn,
   );
-  const wait: string | null = describeWait(lobby.entries);
+  const isEmpty: boolean = lobby.entries.length === 0;
+  const notReady: LobbyEntry[] = lobby.entries.filter(
+    ({ isReady }: LobbyEntry): boolean => !isReady,
+  );
 
   async function run(action: () => Promise<unknown>): Promise<void> {
     setSending(true);
@@ -90,6 +89,12 @@ export function RoomLobby({
       }),
     );
   }
+
+  const generate = (): Promise<unknown> =>
+    callApi("POST", `${path}/generation`, {
+      // Only those that the admin was told about.
+      body: { notReady: notReady.map(({ id }: LobbyEntry): number => id) },
+    });
 
   return (
     <Paper withBorder p="lg">
@@ -255,25 +260,25 @@ export function RoomLobby({
           </Group>
         ) : (
           <Group justify="flex-end">
-            {wait !== null && lobby.entries.length > 0 && (
+            {notReady.length > 0 && (
               <Text size="sm" c="dimmed">
-                {wait}
+                Waiting for {joinNames(notReady)}.
               </Text>
             )}
             {isAdmin ? (
               <Button
-                disabled={wait !== null}
+                disabled={isEmpty}
                 loading={sending}
-                onClick={(): void =>
-                  void run((): Promise<unknown> =>
-                    callApi("POST", `${path}/generation`),
-                  )
-                }
+                onClick={(): void => {
+                  if (notReady.length > 0) setAsking(true);
+                  else void run(generate);
+                }}
               >
                 Make the game
               </Button>
             ) : (
-              wait === null && (
+              !isEmpty &&
+              notReady.length === 0 && (
                 <Text size="sm" c="dimmed">
                   Everyone is ready. The admin can make the game now.
                 </Text>
@@ -289,6 +294,27 @@ export function RoomLobby({
           playerName={own[0]?.name ?? ""}
           onClose={(): void => setEditing(null)}
           onDone={onChange}
+        />
+      )}
+      {asking && !isGenerating && (
+        <ConfirmModal
+          confirmation={{
+            title: "Make the game now?",
+            text:
+              notReady.length > 0
+                ? `Not ready yet: ${joinNames(notReady)}. Their games are made with the settings they have saved so far, and those can't be changed afterwards.`
+                : "Everyone is ready now.",
+            button: notReady.length > 0 ? "Make it anyway" : "Make the game",
+            isRisky: notReady.length > 0,
+          }}
+          onConfirm={async (): Promise<void> => {
+            try {
+              await generate();
+            } finally {
+              onChange();
+            }
+          }}
+          onClose={(): void => setAsking(false)}
         />
       )}
       {removing !== null && (

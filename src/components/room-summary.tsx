@@ -22,6 +22,7 @@ import {
 } from "react";
 
 import { ColoredPart } from "@/components/colored-part";
+import { PlayerFiles } from "@/components/player-files";
 import { PlayerGoalText } from "@/components/player-goal-text";
 import { PlayerStatusBadge } from "@/components/player-status-badge";
 import { getHintBudget, type HintBudget } from "@/lib/hint-budget";
@@ -41,7 +42,7 @@ import {
   type PlayerStatuses,
   type PlayerStatusStore,
 } from "@/lib/player-status";
-import { useRoomActivity } from "@/lib/room-activity";
+import { useRoomActivity, useRoomId } from "@/lib/room-activity";
 import { playerPart } from "@/lib/server-feed";
 
 type RoomSummaryProps = {
@@ -124,6 +125,7 @@ export function RoomSummary({
   );
 
   const activity: RoomActivity | null = useRoomActivity(client);
+  const roomId: string | null = useRoomId(client);
 
   const { available, checksUntilNext }: HintBudget = getHintBudget(client.room);
   const self: Player = client.players.self;
@@ -207,12 +209,24 @@ export function RoomSummary({
                 const progress: PlayerProgress | undefined = playerActivity
                   ? { ...playerActivity, exact: true }
                   : roomProgress.get(player.slot);
+                const name: ReactElement = (
+                  <ColoredPart {...playerPart(player, self, player.alias)} />
+                );
                 return (
                   <Table.Tr key={player.slot}>
                     <Table.Td>
-                      <ColoredPart
-                        {...playerPart(player, self, player.alias)}
-                      />
+                      {roomId === null ? (
+                        name
+                      ) : (
+                        <PlayerFiles
+                          roomId={roomId}
+                          slot={player.slot}
+                          name={player.alias}
+                          game={player.game}
+                        >
+                          {name}
+                        </PlayerFiles>
+                      )}
                       {player.slot === self.slot && (
                         <Text span inherit c="dimmed">
                           {" "}

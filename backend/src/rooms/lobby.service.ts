@@ -22,7 +22,7 @@ import { RoomsService, type Room } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
 
 const FOLLOW_MS = 1000;
-const MAX_ENTRIES = 100;
+export const MAX_ENTRIES = 100;
 /** Each check starts a container, and needs no account. */
 const MAX_CHECKS = 40;
 const CHECKS_MS: number = 10 * 60 * 1000;
@@ -280,49 +280,67 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
 
   // Making the game
 
-  async generate(id: string): Promise<void> {
+  /** Everyone has to be ready, but for those that the admin chose not to wait for. */
+  async generate(id: string, notReady: readonly number[]): Promise<void> {
     const room: Room = await this.rooms.find(id);
-    const players: string[] = await this.database
+    const entries = await this.database
       .transaction()
-      .execute(async (transaction): Promise<string[]> => {
+      .execute(async (transaction) => {
         await this.lockLobby(transaction, id);
-        const entries = await transaction
+        const all = await transaction
           .selectFrom("roomEntry")
-          .select(["playerId", "yaml", "isReady"])
+          .select(["id", "name", "playerId", "yaml", "isReady"])
           .where("roomId", "=", id)
           .orderBy("id")
           .execute();
-        if (entries.length === 0) {
+        if (all.length === 0) {
           throw new ConflictException("Nobody has added a game yet.");
         }
-        if (entries.some(({ isReady }): boolean => !isReady)) {
-          throw new ConflictException("Not everyone is ready yet.");
+        const waiting: string[] = all
+          .filter((entry) => !entry.isReady && !notReady.includes(entry.id))
+          .map(({ name }): string => name);
+        if (waiting.length > 0) {
+          throw new ConflictException(
+            `Not everyone is ready yet: ${waiting.join(", ")}.`,
+          );
         }
         await transaction
           .updateTable("room")
           .set({
             stage: "generating",
             generation: JSON.stringify({
-              playerIds: entries.map(({ playerId }): string => playerId),
+              playerIds: all.map(({ playerId }): string => playerId),
               problem: null,
               log: null,
             }),
           })
           .where("id", "=", id)
           .execute();
-        return entries.map(({ yaml }): string => yaml);
+        return all;
       });
     // What still waits for an earlier try must not see this one.
     this.following.delete(id);
     try {
       await this.runner.forgetGeneration(id);
-      await this.runner.generate(id, this.rooms.address(), players);
+      await this.runner.generate(
+        id,
+        this.rooms.address(),
+        entries.map(({ yaml }): string => yaml),
+      );
     } catch (error: unknown) {
       await this.reopen(id, "The game couldn't be made. Try again.", null);
       throw error;
     }
     this.follow(id);
-    await this.audit.record("admin", "room.generate", room.name);
+    const early: string[] = entries
+      .filter(({ isReady }): boolean => !isReady)
+      .map(({ name }): string => name);
+    await this.audit.record(
+      "admin",
+      "room.generate",
+      room.name,
+      early.length > 0 ? `Without waiting for ${early.join(", ")}` : undefined,
+    );
   }
 
   async cancel(id: string): Promise<void> {

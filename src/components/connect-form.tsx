@@ -33,15 +33,13 @@ import {
   splitAddress,
   type ServerAddress,
 } from "@/lib/server-address";
+import { clearSessionError, useSession } from "@/lib/session-store";
 
 export function ConnectForm(): ReactElement {
-  const {
-    form,
-    isConnecting: connecting,
-    error,
-    connect,
-    clearError,
-  }: Connection = useConnection();
+  const { form, connect }: Connection = useConnection();
+  const { session, isConnecting, error } = useSession();
+  // Still true while the room opens.
+  const connecting: boolean = isConnecting || session !== null;
   const remember: boolean = useSyncExternalStore(
     subscribeToRemembering,
     isRemembering,
@@ -62,7 +60,7 @@ export function ConnectForm(): ReactElement {
 
   return (
     <Paper withBorder p="lg">
-      <form noValidate onSubmit={form.onSubmit(connect, clearError)}>
+      <form noValidate onSubmit={form.onSubmit(connect, clearSessionError)}>
         <Stack>
           <div>
             <Title order={2} size="h4">

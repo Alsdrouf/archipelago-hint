@@ -22,6 +22,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { labelNumber, RANDOM_LABELS } from "@/lib/describe-option";
 import { readOption, type OptionValue } from "@/lib/game-yaml";
 
 /** Games can have thousands of items. The rest is found by typing. */
@@ -158,14 +159,15 @@ function RangeField({
         allowDeselect={false}
         data={[
           { value: "", label: "Number" },
-          RANDOM,
-          { value: "random-low", label: "Random, mostly low" },
-          { value: "random-high", label: "Random, mostly high" },
+          ...Object.entries(RANDOM_LABELS).map(([known, label]) => ({
+            value: known,
+            label,
+          })),
           ...option.names
             .filter(({ name }): boolean => !name.startsWith("random"))
             .map(({ name, number }) => ({
               value: name,
-              label: `${name.replaceAll("_", " ")} (${String(number)})`,
+              label: labelNumber(name, number),
             })),
           // Such as random-range-1-5.
           ...(isNumber || text.startsWith("random") || names.includes(text)
@@ -367,6 +369,27 @@ function renderField(
   }
 }
 
+/** What an option means. Long ones open with a click. */
+export function OptionDescription({
+  text,
+}: {
+  text: string;
+}): ReactElement | null {
+  if (text === "") return null;
+  return (
+    <Spoiler
+      maxHeight={34} // Two lines.
+      showLabel="More"
+      hideLabel="Less"
+      styles={{ control: { fontSize: "var(--mantine-font-size-xs)" } }}
+    >
+      <Text size="xs" c="dimmed" style={{ whiteSpace: "pre-line" }}>
+        {text}
+      </Text>
+    </Spoiler>
+  );
+}
+
 /** One option of a game, with what it means. */
 export const OptionField = memo(function OptionField({
   option,
@@ -393,18 +416,7 @@ export const OptionField = memo(function OptionField({
           </Button>
         )}
       </Group>
-      {option.description !== "" && (
-        <Spoiler
-          maxHeight={34} // Two lines.
-          showLabel="More"
-          hideLabel="Less"
-          styles={{ control: { fontSize: "var(--mantine-font-size-xs)" } }}
-        >
-          <Text size="xs" c="dimmed" style={{ whiteSpace: "pre-line" }}>
-            {option.description}
-          </Text>
-        </Spoiler>
-      )}
+      <OptionDescription text={option.description} />
       {value === null ? (
         <Text size="sm" fs="italic" c="dimmed">
           {option.type === "other"

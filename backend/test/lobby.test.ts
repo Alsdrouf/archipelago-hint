@@ -228,7 +228,28 @@ await describe("lobbies", () => {
         players.map(({ isOwn }): boolean => isOwn),
         own,
       );
+      // Their settings can still be read, but not those of others.
+      assert.deepEqual(
+        players.map(({ settingsId }): boolean => settingsId !== null),
+        own,
+      );
+      for (const [index, { settingsId }] of players.entries()) {
+        if (settingsId === null) continue;
+        const { yaml }: EntryYaml = await visitor.json(
+          "GET",
+          `${path}/entries/${String(settingsId)}`,
+        );
+        assert.equal(yaml, ["B", "A"][index]);
+      }
     }
+    const { players: all }: RoomDetails = await admin.room();
+    const ids: string[] = all.map(({ settingsId }) => String(settingsId));
+    assert.ok(!ids.includes("null"));
+    const stolen: Response = await alice.send(
+      "GET",
+      `${path}/entries/${ids[0] ?? ""}`,
+    );
+    assert.equal(stolen.status, 403);
     assert.equal(generations.size, 0);
   });
 
@@ -263,6 +284,25 @@ await describe("lobbies", () => {
     generations.clear();
     const again: RoomDetails = await waitForState("lobby");
     assert.match(again.lobby?.problem ?? "", /interrupted/);
+  });
+
+  void test("the admin can go on without waiting for someone", async () => {
+    await add(alice, "A");
+    await add(bob, "B");
+    await ready(alice, "A");
+    const at = `${path}/generation`;
+    const start = async (
+      notReady: unknown,
+      visitor: Visitor = admin,
+    ): Promise<number> => (await visitor.send("POST", at, { notReady })).status;
+    const { id: a }: LobbyEntry = await entry("A");
+    const { id: b }: LobbyEntry = await entry("B");
+    assert.equal(await start([b], alice), 401);
+    assert.equal(await start("all"), 400);
+    // Someone who wasn't in the warning still has to be waited for.
+    assert.equal(await start([a]), 409);
+    assert.equal(await start([b]), 202);
+    assert.deepEqual(generated.at(-1), ["A", "B"]);
   });
 
   void test("the admin can stop it, and try again", async () => {

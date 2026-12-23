@@ -4,8 +4,8 @@ import { ConnectionProvider } from "@/components/connection-provider";
 import { TopBar } from "@/components/top-bar";
 
 /**
- * The connection is in the layout, which stays when another of its pages opens, so
- * that logging in and moving between tabs keep it.
+ * The room is in the layout, which stays when another of its pages opens, so that
+ * moving between tabs keeps it as it is.
  */
 export default function RoomLayout({
   children,

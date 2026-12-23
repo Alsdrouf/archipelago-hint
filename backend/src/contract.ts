@@ -257,6 +257,11 @@ export type RoomPlayer = {
   files: RoomFile[];
   /** Whether its settings came from the browser that asks. */
   isOwn: boolean;
+  /**
+   * To read its settings with GET /api/rooms/:id/entries/:entry. Null when they are
+   * someone else's, or when the game wasn't made on this website.
+   */
+  settingsId: number | null;
 };
 
 /** GET /api/rooms. Only for the admin. */
@@ -311,6 +316,12 @@ export type EntryYaml = { yaml: string };
 
 /** PUT /api/rooms/:id/entries/:entry/ready */
 export type ReadyChange = { isReady: boolean };
+
+/** POST /api/rooms/:id/generation */
+export type NewGeneration = {
+  /** The entries that the admin doesn't want to wait for. */
+  notReady: number[];
+};
 
 /** GET /api/games */
 export type GameChoice = {

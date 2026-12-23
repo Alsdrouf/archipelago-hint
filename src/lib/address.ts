@@ -43,6 +43,12 @@ export function keepSettings(path: string): string {
 }
 
 const TAB_AFTER_LOGIN: string = "to";
+/** The tab that was open last, to come back to from another page. */
+let lastTab: RoomTab = DEFAULT_TAB;
+
+export function rememberTab(tab: RoomTab): void {
+  lastTab = tab;
+}
 
 /** The address of the login page, which opens this tab afterwards. */
 export function getLoginAddress(tab: RoomTab): string {
@@ -56,7 +62,7 @@ export function getAddressAfterLogin(): string {
     TAB_AFTER_LOGIN,
   );
   settings.set(TAB_AFTER_LOGIN, null);
-  return keepSettings(`/${findTab(`/${tab ?? ""}`) ?? DEFAULT_TAB}`);
+  return keepSettings(`/${findTab(`/${tab ?? ""}`) ?? lastTab}`);
 }
 
 /**
@@ -71,6 +77,8 @@ export function keepSettingsOnBack(): () => void {
   window.addEventListener("popstate", write);
   window.addEventListener("pagehide", writeSettings);
   return (): void => {
+    // The next page has its own address.
+    clearTimeout(timer);
     window.removeEventListener("popstate", write);
     window.removeEventListener("pagehide", writeSettings);
   };

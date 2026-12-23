@@ -181,14 +181,27 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     const room: Room | undefined = await this.findCurrent();
     if (!room) return null;
     const { id, game } = room;
-    const [containers, players] = await Promise.all([
+    const [containers, players, entries] = await Promise.all([
       this.runner.list(),
       this.database
         .selectFrom("roomPlayer")
         .select(["slot", "playerId"])
         .where("roomId", "=", id)
         .execute(),
+      // They can't change anymore, and the slots are in their order.
+      this.database
+        .selectFrom("roomEntry")
+        .select(["id", "playerId"])
+        .where("roomId", "=", id)
+        .orderBy("id")
+        .execute(),
     ]);
+    const settingsOf = (slot: number): number | null => {
+      const entry = entries[slot - 1];
+      return entry && (viewer.isAdmin || entry.playerId === viewer.playerId)
+        ? entry.id
+        : null;
+    };
     return {
       id,
       name: room.name,
@@ -210,6 +223,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
           ({ slot, playerId }): boolean =>
             slot === player.slot && playerId === viewer.playerId,
         ),
+        settingsId: settingsOf(player.slot),
       })),
       management: viewer.isAdmin
         ? {

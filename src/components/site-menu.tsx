@@ -32,11 +32,6 @@ const ADMIN_PAGES: readonly PageLink[] = [
 export function SiteMenu(): ReactElement | null {
   const { status, isAdmin, waitingGames, refresh } = useSite();
   const path: string = usePathname();
-  const isSidePage: boolean = [...PAGES, ...ADMIN_PAGES].some(
-    (page: PageLink): boolean => page.path === path,
-  );
-  // In another tab, if leaving this page would disconnect from the server.
-  const target = isSidePage ? {} : { target: "_blank" };
   const [signingIn, signIn] = useDisclosure(false);
   // Its code only loads when it first opens. It stays, to fade out.
   const [wasSigningIn, setWasSigningIn] = useState<boolean>(false);
@@ -59,7 +54,6 @@ export function SiteMenu(): ReactElement | null {
           key={page}
           component={Link}
           href={page}
-          {...target}
           size="compact-sm"
           variant={page === path ? "light" : "subtle"}
           {...(page === path && { "aria-current": "page" })}
@@ -90,7 +84,7 @@ export function SiteMenu(): ReactElement | null {
           <Menu.Dropdown>
             {ADMIN_PAGES.map(
               ({ label, path: page }: PageLink): ReactElement => (
-                <Menu.Item key={page} component={Link} href={page} {...target}>
+                <Menu.Item key={page} component={Link} href={page}>
                   {label}
                 </Menu.Item>
               ),

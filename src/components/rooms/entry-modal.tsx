@@ -30,6 +30,7 @@ import {
 
 import { GameForm } from "@/components/games/game-form";
 import { callApi, errorMessage } from "@/lib/api";
+import { downloadYaml } from "@/lib/download";
 import {
   newGameYaml,
   readGameYaml,
@@ -286,6 +287,18 @@ export function EntryModal({
             </Alert>
           )}
           <Group justify="flex-end">
+            {yaml.trim() !== "" && (
+              <Button
+                variant="default"
+                mr="auto"
+                disabled={loading}
+                onClick={(): void =>
+                  downloadYaml(settings?.name ?? entry?.name ?? "", yaml)
+                }
+              >
+                Download YAML
+              </Button>
+            )}
             <Button variant="default" onClick={onClose} disabled={sending}>
               Cancel
             </Button>

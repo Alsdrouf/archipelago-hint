@@ -94,6 +94,10 @@ The items tab lists what you received, newest first or added up, and can be sear
 with `type`, `from`, `item` and `location`. Clicking an item in the
 history opens the same small map as a hint, without a priority as it is already found.
 
+In the rooms of this website, clicking a player's name shows the files that they play with,
+and the `.apworld` if their game was added to the website. For your own games, and all of
+them as the admin, it also shows the settings (YAML) that the game was made with.
+
 ### Tracker
 
 The tracker tab opens a [PopTracker](https://github.com/black-sliver/PopTracker)
@@ -200,8 +204,13 @@ uploads the `AP_….zip` that Archipelago generated. Games up to Archipelago 0.6
 In a lobby, players choose a game and fill in its settings in a form, which has every
 option with its explanation. The form writes a YAML file, which they can also change
 themselves or bring along. The website checks it right away. Once everyone is ready, the
-admin makes the game, and the room opens. When Archipelago can't place all items, the
+admin makes the game, and the room opens. The admin can also go on without waiting, after a
+warning that names who isn't ready. When Archipelago can't place all items, the
 website tries again up to two times. The admin chooses how many games one player can add.
+
+The settings can be downloaded as a YAML file while filling them in. Once the game is made,
+players can still view and download their own, and the admin everyone's. They are shown in
+words, with what was changed, or as the file itself.
 
 The page has the address for the players' games, their files, and a button that opens the
 hints as one of them. The admin also finds there:
