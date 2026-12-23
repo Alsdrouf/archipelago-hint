@@ -12,6 +12,7 @@ import {
   FileButton,
   Group,
   Modal,
+  SegmentedControl,
   Select,
   Stack,
   Text,
@@ -20,13 +21,21 @@ import {
 } from "@mantine/core";
 import {
   useEffect,
+  useMemo,
   useState,
   type ChangeEvent,
   type ReactElement,
   type SubmitEvent,
 } from "react";
 
+import { GameForm } from "@/components/games/game-form";
 import { callApi, errorMessage } from "@/lib/api";
+import {
+  newGameYaml,
+  readGameYaml,
+  withPlayerName,
+  type GameSettings,
+} from "@/lib/game-yaml";
 import { useApi, type ApiData } from "@/lib/use-api";
 
 type EntryModalProps = {
@@ -39,16 +48,23 @@ type EntryModalProps = {
   onDone: () => void;
 };
 
-/** What Archipelago keeps of a name. */
-const NAME_MAX = 16;
+/** How the settings are shown. */
+type View = "form" | "yaml";
 
-/** Quoted, as a name such as 123 or "yes" isn't text in YAML otherwise. */
-function withName(yaml: string, name: string): string {
-  const line = `name: ${JSON.stringify(name.slice(0, NAME_MAX))}`;
-  return yaml.replace(/^name:.*$/m, (): string => line);
+function describeChoice({
+  name,
+  isAvailable,
+  needsRom,
+}: GameChoice): ComboboxItem {
+  const missing: string = needsRom ? "needs a ROM" : "not available";
+  return {
+    value: name,
+    label: isAvailable ? name : `${name} (${missing})`,
+    disabled: !isAvailable,
+  };
 }
 
-/** Adds or changes the settings for one game, as YAML. */
+/** Adds or changes the settings for one game, with a form or as YAML. */
 export function EntryModal({
   roomId,
   entry,
@@ -59,7 +75,15 @@ export function EntryModal({
   const { data: games, error: gamesError }: ApiData<GameChoice[]> =
     useApi<GameChoice[]>("/games");
   const [yaml, setYaml] = useState<string>("");
-  const [game, setGame] = useState<string | null>(null);
+  const [view, setView] = useState<View>("form");
+  const settings: GameSettings | null = useMemo(
+    (): GameSettings | null => readGameYaml(yaml),
+    [yaml],
+  );
+  // One that this website doesn't have has no form.
+  const game: string | null =
+    games?.find(({ name }: GameChoice): boolean => name === settings?.game)
+      ?.name ?? null;
   const [loading, setLoading] = useState<boolean>(entry !== null);
   const [sending, setSending] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,9 +109,14 @@ export function EntryModal({
     return (): void => controller.abort();
   }, [path, entryId]);
 
-  async function startFrom(name: string | null): Promise<void> {
-    setGame(name);
+  function startFrom(name: string | null): void {
     if (name === null) return;
+    setYaml(newGameYaml(name, settings?.name || username));
+    setError(null);
+  }
+
+  /** The settings with every option, and an explanation of each. */
+  async function openTemplate(name: string): Promise<void> {
     setLoading(true);
     setError(null);
     try {
@@ -95,7 +124,7 @@ export function EntryModal({
         "GET",
         `/games/template?name=${encodeURIComponent(name)}`,
       )) as EntryYaml;
-      setYaml(withName(template.yaml, username));
+      setYaml(withPlayerName(template.yaml, settings?.name || username));
     } catch (failure: unknown) {
       setError(errorMessage(failure));
     } finally {
@@ -110,8 +139,8 @@ export function EntryModal({
       setError("This file is too large.");
       return;
     }
-    setYaml(await file.text());
-    setGame(null);
+    // Archipelago starts its own files with an invisible mark.
+    setYaml((await file.text()).replace(/^\uFEFF/, ""));
     setError(null);
   }
 
@@ -154,9 +183,7 @@ export function EntryModal({
       >
         <Stack>
           <Text size="sm" c="dimmed">
-            Choose a game to start from its usual settings, or open the YAML
-            file that you already have. The &quot;name&quot; in there is the one
-            to connect with.
+            Choose a game, or open the YAML file that you already have.
           </Text>
           <Group align="flex-end" gap="sm">
             <Select
@@ -166,16 +193,10 @@ export function EntryModal({
               placeholder={games === null ? "Loading games" : "Choose a game"}
               searchable
               nothingFoundMessage="This website doesn't have it."
-              data={(games ?? []).map(
-                ({ name, isAvailable }: GameChoice): ComboboxItem => ({
-                  value: name,
-                  label: isAvailable ? name : `${name} (not available yet)`,
-                  disabled: !isAvailable,
-                }),
-              )}
+              data={(games ?? []).map(describeChoice)}
               value={game}
               disabled={sending}
-              onChange={(name: string | null): void => void startFrom(name)}
+              onChange={startFrom}
             />
             <FileButton
               accept=".yaml,.yml,.txt"
@@ -188,27 +209,70 @@ export function EntryModal({
               )}
             </FileButton>
           </Group>
-          <Textarea
-            label="Settings"
-            value={yaml}
-            disabled={loading || sending}
-            autosize
-            minRows={10}
-            maxRows={22}
-            spellCheck={false}
-            autoCapitalize="none"
-            styles={{
-              input: {
-                fontFamily: "var(--mantine-font-family-monospace)",
-                fontSize: "var(--mantine-font-size-xs)",
-                whiteSpace: "pre",
-                overflowX: "auto",
-              },
-            }}
-            onChange={(event: ChangeEvent<HTMLTextAreaElement>): void =>
-              setYaml(event.currentTarget.value)
-            }
-          />
+          {yaml !== "" && (
+            <Group justify="space-between">
+              <SegmentedControl<View>
+                size="xs"
+                aria-label="How to change the settings"
+                value={view}
+                onChange={setView}
+                data={[
+                  { value: "form", label: "Form" },
+                  { value: "yaml", label: "YAML" },
+                ]}
+              />
+              {view === "yaml" && game !== null && (
+                <Button
+                  size="compact-sm"
+                  variant="subtle"
+                  disabled={loading || sending}
+                  onClick={(): void => void openTemplate(game)}
+                >
+                  Start over with every option
+                </Button>
+              )}
+            </Group>
+          )}
+          {yaml !== "" &&
+            games !== null &&
+            view === "form" &&
+            (settings !== null && game !== null ? (
+              <GameForm
+                key={game}
+                yaml={yaml}
+                settings={settings}
+                onChange={setYaml}
+              />
+            ) : (
+              <Text size="sm" c="dimmed">
+                {/* It says what is wrong when it is checked. */}
+                The form can&apos;t show these settings, such as several games
+                in one file. You can still save them, or change the YAML.
+              </Text>
+            ))}
+          {view === "yaml" && (
+            <Textarea
+              label="Settings"
+              value={yaml}
+              disabled={loading || sending}
+              autosize
+              minRows={10}
+              maxRows={22}
+              spellCheck={false}
+              autoCapitalize="none"
+              styles={{
+                input: {
+                  fontFamily: "var(--mantine-font-family-monospace)",
+                  fontSize: "var(--mantine-font-size-xs)",
+                  whiteSpace: "pre",
+                  overflowX: "auto",
+                },
+              }}
+              onChange={(event: ChangeEvent<HTMLTextAreaElement>): void =>
+                setYaml(event.currentTarget.value)
+              }
+            />
+          )}
           {(error ?? gamesError) !== null && (
             <Alert
               color="red"

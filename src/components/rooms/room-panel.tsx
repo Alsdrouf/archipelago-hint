@@ -1,21 +1,12 @@
 "use client";
 
 import type { Account, RoomDetails } from "@api/contract";
-import {
-  Alert,
-  Anchor,
-  Group,
-  Loader,
-  Paper,
-  Stack,
-  Text,
-  Title,
-} from "@mantine/core";
-import Link from "next/link";
+import { Alert, Group, Loader, Paper, Stack, Text, Title } from "@mantine/core";
 import { useParams } from "next/navigation";
 import type { ReactElement, ReactNode } from "react";
 
 import { AccountGate } from "@/components/account-gate";
+import { Breadcrumb } from "@/components/breadcrumb";
 import { CopyText } from "@/components/copy-text";
 import { RoomControls } from "@/components/rooms/room-controls";
 import { RoomLobby } from "@/components/rooms/room-lobby";
@@ -43,6 +34,13 @@ function Labeled({
   );
 }
 
+/** Its name is only known to people who are signed in. */
+function RoomBreadcrumb({ name = "Room" }: { name?: string }): ReactElement {
+  return (
+    <Breadcrumb parents={[{ label: "Rooms", path: "/rooms" }]} current={name} />
+  );
+}
+
 function Room({ id, account }: { id: string; account: Account }): ReactElement {
   const {
     data: room,
@@ -55,6 +53,7 @@ function Room({ id, account }: { id: string; account: Account }): ReactElement {
   const domain: string = useAccount().rooms?.domain ?? "";
   return (
     <Stack>
+      <RoomBreadcrumb {...(room !== null && { name: room.name })} />
       {error !== null && (
         <Alert color="red" title="Couldn't load this room">
           {error}
@@ -120,11 +119,10 @@ function Room({ id, account }: { id: string; account: Account }): ReactElement {
 /** One room, for its players and the people who manage it. */
 export function RoomPanel(): ReactElement {
   const { id } = useParams<{ id: string }>();
+  const isSignedOut: boolean = useAccount().account === null;
   return (
     <Stack>
-      <Anchor component={Link} href="/rooms" size="sm">
-        Rooms
-      </Anchor>
+      {isSignedOut && <RoomBreadcrumb />}
       <AccountGate>
         {(account: Account): ReactElement => <Room id={id} account={account} />}
       </AccountGate>

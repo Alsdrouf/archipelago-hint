@@ -20,6 +20,7 @@ import {
   type Account,
   type EntryYaml,
   type GameChoice,
+  type GameForm,
   type NewLobby,
   type ReadyChange,
 } from "../contract.js";
@@ -54,6 +55,11 @@ export class LobbyController {
   @Get("games/template")
   template(@Query("name") name: string): Promise<EntryYaml> {
     return this.runner.template(parse(z.string(), name));
+  }
+
+  @Get("games/form")
+  form(@Query("name") name: string): Promise<GameForm> {
+    return this.runner.form(parse(z.string(), name));
   }
 
   @Post("rooms/lobby")

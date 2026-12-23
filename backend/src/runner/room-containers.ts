@@ -12,10 +12,12 @@ const ROOM_PORT = 38281;
 const STOP_SECONDS = 30;
 const LOG_LINES = 500;
 /** How a container ends when it, or Docker itself, is stopped. */
+/** The user inside all of the containers. */
+export const CONTAINER_USER = 1000;
 const NORMAL_EXITS: readonly number[] = [0, 137, 143, 255];
 
 /** A folder of the rooms' volume. */
-type Mount = { target: string; subpath: string; readOnly: boolean };
+export type Mount = { target: string; subpath: string; readOnly: boolean };
 
 type Task = {
   /** Only one with this name runs. */
@@ -100,6 +102,11 @@ export class RoomContainers {
         }),
       ),
     };
+  }
+
+  /** Changes with every new version of an image. */
+  async imageId(name: string): Promise<string> {
+    return (await this.docker.getImage(name).inspect()).Id;
   }
 
   /** Runs a program without a network until it ends. Returns what it printed. */

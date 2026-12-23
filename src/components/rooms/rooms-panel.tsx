@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useState, type ReactElement } from "react";
 
 import { AccountGate } from "@/components/account-gate";
+import { Breadcrumb } from "@/components/breadcrumb";
 import { CreateRoomModal } from "@/components/rooms/create-room-modal";
 import { RoomStateBadge } from "@/components/rooms/room-state-badge";
 import { formatBytes, formatTime } from "@/lib/format";
@@ -141,6 +142,7 @@ function Rooms({ role }: { role: Account["role"] }): ReactElement {
 export function RoomsPanel(): ReactElement {
   return (
     <Stack>
+      <Breadcrumb current="Rooms" />
       <Title order={1} size="h2">
         Rooms
       </Title>

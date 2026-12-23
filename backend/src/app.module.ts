@@ -2,6 +2,8 @@ import { Module, type DynamicModule } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import type { Kysely } from "kysely";
 
+import { AddedGamesController } from "./added-games/added-games.controller.js";
+import { AddedGamesService } from "./added-games/added-games.service.js";
 import { AccountController } from "./auth/account.controller.js";
 import { AUTH, type Auth } from "./auth/auth.js";
 import { SessionGuard } from "./auth/session.guard.js";
@@ -29,6 +31,7 @@ export class AppModule {
       module: AppModule,
       controllers: [
         AccountController,
+        AddedGamesController,
         GatewayController,
         HealthController,
         LobbyController,
@@ -41,6 +44,7 @@ export class AppModule {
         { provide: AUTH, useValue: auth },
         { provide: INTERNAL_SECRET, useValue: config.rooms.secret },
         { provide: APP_GUARD, useClass: SessionGuard },
+        AddedGamesService,
         LobbyService,
         RoomsService,
         RunnerClient,

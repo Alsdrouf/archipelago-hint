@@ -7,25 +7,36 @@ import { json } from "express";
 
 import { INTERNAL_SECRET } from "../shared/internal.guard.js";
 import { readRunnerConfig, type RunnerConfig } from "./config.js";
-import { GamesController } from "./games.controller.js";
 import { Games } from "./games.js";
+import { LibraryController } from "./library.controller.js";
+import { Library } from "./library.js";
 import { RoomContainers } from "./room-containers.js";
 import { RoomFiles } from "./room-files.js";
 import { RunnerController } from "./rooms.controller.js";
+import { Uploads } from "./uploads.js";
 
 @Module({})
 class RunnerModule {
   static with(config: RunnerConfig): DynamicModule {
     const files: RoomFiles = new RoomFiles(config.folder);
     const containers: RoomContainers = new RoomContainers(config);
+    const library: Library = new Library(config, containers);
     return {
       module: RunnerModule,
-      controllers: [GamesController, RunnerController],
+      controllers: [LibraryController, RunnerController],
       providers: [
         { provide: INTERNAL_SECRET, useValue: config.secret },
         { provide: RoomFiles, useValue: files },
         { provide: RoomContainers, useValue: containers },
-        { provide: Games, useValue: new Games(config, files, containers) },
+        {
+          provide: Games,
+          useValue: new Games(config, files, containers, library),
+        },
+        { provide: Library, useValue: library },
+        {
+          provide: Uploads,
+          useValue: new Uploads(config, files, containers, library),
+        },
       ],
     };
   }

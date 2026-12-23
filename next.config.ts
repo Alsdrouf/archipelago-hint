@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
   experimental: {
     // A generated game goes through src/proxy.ts to the API, which allows 64 MB.
     proxyClientMaxBodySize: "65mb",
+    // Trying an added game can take a while. The API gives up before this.
+    proxyTimeout: 130_000,
     optimizePackageImports: ["@mantine/core", "@mantine/hooks"],
   },
   headers: () => [

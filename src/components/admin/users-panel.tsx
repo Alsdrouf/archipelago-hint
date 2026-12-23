@@ -27,6 +27,7 @@ import { useDebouncedValue } from "@mantine/hooks";
 import { useState, type ChangeEvent, type ReactElement } from "react";
 
 import { AccountGate } from "@/components/account-gate";
+import { Breadcrumb } from "@/components/breadcrumb";
 import {
   UserActionModal,
   type UserAction,
@@ -212,6 +213,7 @@ function UsersTable({ selfId }: { selfId: string }): ReactElement {
 export function UsersPanel(): ReactElement {
   return (
     <Stack>
+      <Breadcrumb current="Users" />
       <Title order={1} size="h2">
         Users
       </Title>

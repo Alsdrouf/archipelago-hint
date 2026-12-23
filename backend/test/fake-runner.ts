@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type {
-  CatalogGame,
-  GameInfo,
-  Generation,
-} from "../src/runner/protocol.js";
+import type { Catalog, GameInfo, Generation } from "../src/runner/protocol.js";
 import { config } from "./site.js";
 
 export const GAME: GameInfo = {
@@ -29,10 +25,38 @@ export const GAME: GameInfo = {
   },
 };
 
-const GAMES: CatalogGame[] = [
-  { name: "VVVVVV", isAvailable: true, template: "0.yaml" },
-  { name: "Zelda", isAvailable: false, template: "1.yaml" },
-];
+const own = {
+  module: null,
+  version: null,
+  problem: null,
+  missingRoms: [],
+  isAvailable: true,
+};
+const catalog: Catalog = {
+  games: [
+    { ...own, name: "VVVVVV", file: "0" },
+    {
+      ...own,
+      name: "Zelda",
+      file: "1",
+      isAvailable: false,
+      missingRoms: ["zelda.rom"],
+    },
+  ],
+  roms: [
+    {
+      id: "zelda.rom",
+      name: "Zelda ROM",
+      fileName: "zelda.sfc",
+      games: ["Zelda"],
+      isPresent: false,
+    },
+  ],
+  failures: {},
+};
+/** The .apworld files that it has, waiting and approved. */
+export const uploads: Set<string> = new Set<string>();
+export const worlds: Set<string> = new Set<string>();
 
 /** What it says about the games that are being made. */
 export const generations: Map<string, Generation> = new Map<
@@ -57,7 +81,45 @@ const runner: Server = createServer((request, response): void => {
   });
   request.on("end", (): void => {
     if (kind === "games") {
-      answer(200, id === "template" ? { yaml: "name: Player" } : GAMES);
+      answer(200, id === "template" ? { yaml: "name: Player" } : catalog);
+    } else if (kind === "uploads") {
+      // The "file" of these tests is the name of its module.
+      if (request.method === "PUT" && body === "bad") {
+        answer(422, { message: "This isn't an .apworld file." });
+      } else if (request.method === "PUT") {
+        uploads.add(id);
+        answer(200, {
+          module: body,
+          game: body,
+          version: "1.0.0",
+          requirements: [],
+          size: body.length,
+        });
+      } else {
+        if (request.method === "DELETE") uploads.delete(id);
+        answer(request.method === "DELETE" ? 204 : 200, "file");
+      }
+    } else if (kind === "worlds") {
+      if (request.method === "PUT" && id === "broken") {
+        answer(422, { message: "It can't be used." });
+      } else if (request.method === "PUT") {
+        worlds.add(id);
+        uploads.delete((request.url ?? "").split("upload=")[1] ?? "");
+        const game = { ...own, name: `Game ${id}`, file: id, module: id };
+        catalog.games = [
+          ...catalog.games.filter(({ module }) => module !== id),
+          game,
+        ];
+        answer(200, [game]);
+      } else {
+        if (request.method === "DELETE") worlds.delete(id);
+        answer(request.method === "DELETE" ? 204 : 200, "file");
+      }
+    } else if (kind === "roms") {
+      answer(
+        request.method === "DELETE" ? 204 : 200,
+        request.method === "DELETE" ? undefined : ["Zelda ROM"],
+      );
     } else if (action === "check") {
       // The "YAML" of these tests is names with commas.
       const { yaml } = JSON.parse(body) as { yaml: string };

@@ -1,6 +1,3 @@
-import { Readable } from "node:stream";
-import type { ReadableStream } from "node:stream/web";
-
 import {
   Body,
   Controller,
@@ -37,6 +34,7 @@ import {
 import { fileName } from "../runner/protocol.js";
 import { parse } from "../shared/parse.js";
 import { commandBody, roomSettings } from "../shared/room-schemas.js";
+import { sendFile } from "../shared/send-file.js";
 import { gamesPerPlayer, roomName } from "./room-fields.js";
 import { RoomsService } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
@@ -155,17 +153,7 @@ export class RoomsController {
       id,
       parse(fileName, name),
     );
-    // Always as a download, as anyone could have made the file.
-    response.attachment(name);
-    response.setHeader("Content-Type", "application/octet-stream");
-    response.setHeader("Cache-Control", "private, no-store");
-    const length: string | null = file.headers.get("content-length");
-    if (length !== null) response.setHeader("Content-Length", length);
-    const body: Readable = Readable.fromWeb(
-      file.body as ReadableStream<Uint8Array>,
-    );
-    body.on("error", (): void => void response.destroy());
-    body.pipe(response);
+    sendFile(file, name, response);
   }
 
   @Get(":id/log")

@@ -7,10 +7,13 @@ import { CONFIG, type Config } from "../config.js";
 import type {
   BackupsResponse,
   EntryYaml,
+  GameForm,
   LogResponse,
   RoomSettings,
 } from "../contract.js";
 import type {
+  ApworldInfo,
+  Catalog,
   CatalogGame,
   CheckedEntry,
   GameInfo,
@@ -96,12 +99,48 @@ export class RunnerClient {
     await this.send("DELETE", `/rooms/${id}`);
   }
 
-  games(): Promise<CatalogGame[]> {
+  games(): Promise<Catalog> {
     return this.ask("GET", "/games");
   }
 
   template(name: string): Promise<EntryYaml> {
     return this.ask("GET", `/games/template?name=${encodeURIComponent(name)}`);
+  }
+
+  form(name: string): Promise<GameForm> {
+    return this.ask("GET", `/games/form?name=${encodeURIComponent(name)}`);
+  }
+
+  uploadApworld(id: string, file: Readable): Promise<ApworldInfo> {
+    return this.ask("PUT", `/uploads/${id}`, { file });
+  }
+
+  async removeUpload(id: string): Promise<void> {
+    await this.send("DELETE", `/uploads/${id}`);
+  }
+
+  approveApworld(id: string, module: string): Promise<CatalogGame[]> {
+    return this.ask("PUT", `/worlds/${module}?upload=${id}`);
+  }
+
+  /** One that waits has the path of its upload. */
+  apworldFile(id: string, module: string | null): Promise<Response> {
+    return this.send(
+      "GET",
+      module === null ? `/uploads/${id}` : `/worlds/${module}`,
+    );
+  }
+
+  async removeApworld(module: string): Promise<void> {
+    await this.send("DELETE", `/worlds/${module}`);
+  }
+
+  addRom(name: string, file: Readable): Promise<string[]> {
+    return this.ask("POST", `/roms?name=${encodeURIComponent(name)}`, { file });
+  }
+
+  async removeRom(id: string): Promise<void> {
+    await this.send("DELETE", `/roms/${encodeURIComponent(id)}`);
   }
 
   check(id: string, yaml: string): Promise<CheckedEntry[]> {

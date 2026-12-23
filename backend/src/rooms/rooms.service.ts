@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import type { Readable } from "node:stream";
 
 import {
@@ -33,10 +32,9 @@ import type {
   RoomContainer,
   RoomTarget,
 } from "../runner/protocol.js";
+import { newId } from "../shared/id.js";
 import { RunnerClient } from "./runner-client.js";
 
-const ID_CHARACTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
-const ID_LENGTH = 16;
 const SLEEP_CHECK_MS = 60_000;
 /** Any number, as long as nothing else in this database uses it. */
 const PORT_LOCK = 28_000;
@@ -44,12 +42,6 @@ const PORT_LOCK = 28_000;
 export type Room = Selectable<Database["room"]>;
 
 type Person = { id: string; username: string };
-
-/** Nobody can guess it, as knowing it is what lets people see a room. */
-const newId = (): string =>
-  Array.from({ length: ID_LENGTH }, (): string =>
-    ID_CHARACTERS.charAt(randomInt(ID_CHARACTERS.length)),
-  ).join("");
 
 function toFiles(
   game: GameInfo,

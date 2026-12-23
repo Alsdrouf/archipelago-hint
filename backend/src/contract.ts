@@ -158,6 +158,107 @@ export type GameChoice = {
   name: string;
   /** False when it needs something that this website doesn't have. */
   isAvailable: boolean;
+  /** Because a ROM is missing, which an admin could add. */
+  needsRom: boolean;
+  /** Not one of Archipelago's own, but from an .apworld file. */
+  isAdded: boolean;
+};
+
+type NumberName = { name: string; number: number };
+
+/** How an option is filled in, with what it is when it is left out. */
+export type OptionKind =
+  | { type: "toggle"; default: boolean | "random" }
+  | {
+      type: "choice";
+      choices: { value: string; label: string }[];
+      /** Any other text is fine too. */
+      allowsText: boolean;
+      default: string;
+    }
+  | {
+      type: "range";
+      min: number;
+      max: number;
+      /** Numbers with a name. They can be outside of the range. */
+      names: NumberName[];
+      default: number | "random";
+    }
+  | { type: "text"; default: string }
+  /** The keys are from the game's items or locations, or anything when null. */
+  | { type: "set"; keys: OptionKeys; default: string[] }
+  | {
+      type: "counter";
+      keys: OptionKeys;
+      min: number | null;
+      max: number | null;
+      default: Record<string, number>;
+    }
+  /** Can only be changed in the YAML. */
+  | { type: "other" };
+
+export type OptionKeys = string[] | "items" | "locations" | null;
+
+export type GameOption = {
+  key: string;
+  name: string;
+  description: string;
+} & OptionKind;
+
+export type OptionGroup = {
+  name: string;
+  isCollapsed: boolean;
+  options: GameOption[];
+};
+
+/** GET /api/games/form?name= */
+export type GameForm = {
+  groups: OptionGroup[];
+  /** Sets of values that the game's author thought of. */
+  presets: { name: string; values: Record<string, unknown> }[];
+  items: string[];
+  locations: string[];
+};
+
+/** Added games wait for an admin, as they are programs. */
+export const APWORLD_STATES = ["pending", "approved", "rejected"] as const;
+export type ApworldState = (typeof APWORLD_STATES)[number];
+/** The most that someone can have waiting. */
+export const PENDING_APWORLDS_MAX = 5;
+export const NOTE_MAX = 500;
+
+/** GET /api/apworlds */
+export type Apworld = {
+  id: string;
+  fileName: string;
+  /** What it says itself. Null when it doesn't. */
+  game: string | null;
+  version: string | null;
+  /** Python packages that it asks for. This website doesn't add any. */
+  requirements: string[];
+  size: number;
+  state: ApworldState;
+  /** What the admin said. */
+  note: string | null;
+  /** Null when the account no longer exists. */
+  uploader: string | null;
+  isOwn: boolean;
+  createdAt: string;
+  /** Why it can't be used, although it was approved. */
+  problem: string | null;
+};
+
+/** POST /api/apworlds/:id/decision */
+export type ApworldDecision = { isApproved: boolean; note?: string };
+
+/** GET /api/roms. Only for admins. */
+export type Rom = {
+  id: string;
+  name: string;
+  /** What Archipelago calls the file. */
+  fileName: string;
+  games: string[];
+  isPresent: boolean;
 };
 
 /** GET /api/rooms/:id */

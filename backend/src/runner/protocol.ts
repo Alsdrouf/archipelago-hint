@@ -60,9 +60,44 @@ export type CheckedEntry = { name: string; game: string; yaml: string };
 /** A game that the generator knows. */
 export type CatalogGame = {
   name: string;
+  /** Its files in the catalog, without their ends. */
+  file: string;
+  /** The .apworld that it comes from, or null for Archipelago's own. */
+  module: string | null;
+  version: string | null;
   isAvailable: boolean;
-  /** The file with its settings. */
-  template: string;
+  /** Why it can't be made, in Archipelago's words. */
+  problem: string | null;
+  missingRoms: string[];
+};
+
+/** A ROM that games ask for. */
+export type CatalogRom = {
+  id: string;
+  name: string;
+  fileName: string;
+  games: string[];
+  isPresent: boolean;
+};
+
+export type Catalog = {
+  games: CatalogGame[];
+  roms: CatalogRom[];
+  /** Why added games couldn't be loaded, by their module. */
+  failures: Record<string, string>;
+};
+
+/** Its settings as text, or the description of its form. */
+export type GameFile = "yaml" | "json";
+
+/** What an .apworld says about itself. */
+export type ApworldInfo = {
+  module: string;
+  game: string | null;
+  version: string | null;
+  /** Python packages that it asks for. */
+  requirements: string[];
+  size: number;
 };
 
 export type Generation =

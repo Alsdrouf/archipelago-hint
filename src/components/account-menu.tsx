@@ -13,6 +13,7 @@ type PageLink = { label: string; path: string; adminOnly: boolean };
 
 const PAGES: readonly PageLink[] = [
   { label: "Rooms", path: "/rooms", adminOnly: false },
+  { label: "Games", path: "/games", adminOnly: false },
   { label: "Manage users", path: "/admin/users", adminOnly: true },
 ];
 

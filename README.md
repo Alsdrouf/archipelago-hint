@@ -138,11 +138,12 @@ Moderators and admins choose "Host a game" under "Rooms" in their account menu. 
 either open a lobby, or upload the `AP_….zip` that Archipelago generated. Games up to
 Archipelago 0.6.8 work.
 
-In a lobby, players add the settings of their game as YAML, starting from the usual
-settings of a game or from their own file. The website checks them right away. Once
-everyone is ready, a moderator makes the game, and the room opens with each player in
-their own slot. The moderator chooses how many games one person can add. Most of
-Archipelago's official games work. Some that need a ROM can't be chosen yet.
+In a lobby, players choose a game and fill in its settings in a form, which has every
+option with its explanation. The form writes a YAML file, which they can also change
+themselves or bring along. The website checks it right away. Once everyone is ready, a
+moderator makes the game, and the room opens with each player in their own slot. When
+Archipelago can't place all items, the website tries again up to two times. The
+moderator chooses how many games one person can add.
 
 The room's page has the address for the players' games, their files, and a button that
 opens the hints as one of them. People need its link, unless the room is listed for
@@ -156,6 +157,23 @@ everyone, and an account. Its moderators also find there:
 
 A room without anyone connected for two hours goes to sleep, and wakes up when someone
 connects. A room that a moderator stopped only starts when they start it.
+
+### More games
+
+Most of Archipelago's official games work right away. The rest is under "Games" in the
+account menu:
+
+- **Added games**: anyone with an account can send an `.apworld` file. It isn't used
+  before an admin approves it. An `.apworld` is a program, so only approve one from a
+  source that you trust. Even then, it only runs in a container without a network. A
+  file with the same name replaces the older version. Players can download the approved
+  files there, as they need them to play. Python packages that an `.apworld` asks for
+  aren't installed, and Archipelago's own games can't be replaced.
+- **ROMs**: some games need their original file. Only admins can add one, under any
+  name, and nobody can download it again. The website finds out which game it belongs
+  to. It doesn't come with any ROM.
+
+### How it works
 
 Each room is a container of its own, with Archipelago's server from `room/`. It has no
 access to the internet, the database or the other parts, and can only write to its own

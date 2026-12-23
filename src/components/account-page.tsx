@@ -1,4 +1,4 @@
-import { Anchor, Container, Stack } from "@mantine/core";
+import { Container } from "@mantine/core";
 import type { ReactElement, ReactNode } from "react";
 
 import { TopBar } from "@/components/top-bar";
@@ -13,12 +13,7 @@ export function AccountPage({
     <main>
       <TopBar />
       <Container size={960} py={{ base: 64, sm: 80 }}>
-        <Stack gap="lg">
-          <Anchor href="/" size="sm">
-            Archipelago Hint
-          </Anchor>
-          {children}
-        </Stack>
+        {children}
       </Container>
     </main>
   );

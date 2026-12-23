@@ -23,9 +23,8 @@ import {
   type Backup,
   type BackupReason,
 } from "../contract.js";
+import { CONTAINER_USER } from "./room-containers.js";
 
-/** The user inside the room containers. */
-const ROOM_USER = 1000;
 const SAVE = "game.apsave";
 const KEPT_BACKUPS: Record<BackupReason, number> = {
   auto: 72,
@@ -67,8 +66,8 @@ async function readIfThere(path: string): Promise<Buffer | null> {
 export class RoomFiles {
   constructor(private readonly folder: string) {}
 
-  private path(roomId: string, ...parts: string[]): string {
-    return join(this.folder, roomId, ...parts);
+  path(...parts: string[]): string {
+    return join(this.folder, ...parts);
   }
 
   async create(roomId: string, game: Readable): Promise<void> {
@@ -76,8 +75,14 @@ export class RoomFiles {
     await mkdir(this.path(roomId, "backups"), { recursive: true });
     for (const name of ["game", "save"]) {
       await mkdir(this.path(roomId, name));
-      await chown(this.path(roomId, name), ROOM_USER, ROOM_USER);
+      await chown(this.path(roomId, name), CONTAINER_USER, CONTAINER_USER);
     }
+    await this.receive(game, roomId, "game", "game.zip");
+  }
+
+  /** Writes a new file of someone, which can't be too large. */
+  async receive(content: Readable, ...parts: string[]): Promise<void> {
+    await mkdir(this.path(...parts, ".."), { recursive: true });
     let size = 0;
     const limit: Transform = new Transform({
       transform(chunk: Buffer, _, done: TransformCallback): void {
@@ -86,12 +91,8 @@ export class RoomFiles {
         else done(null, chunk);
       },
     });
-    const file: FileHandle = await open(
-      this.path(roomId, "game", "game.zip"),
-      "wx",
-      0o644,
-    );
-    await pipeline(game, limit, file.createWriteStream());
+    const file: FileHandle = await open(this.path(...parts), "wx", 0o644);
+    await pipeline(content, limit, file.createWriteStream());
   }
 
   async removeGame(roomId: string): Promise<void> {
@@ -131,7 +132,7 @@ export class RoomFiles {
     await this.remove(roomId, name);
     await mkdir(this.path(roomId, name), { recursive: true });
     if (isWritable) {
-      await chown(this.path(roomId, name), ROOM_USER, ROOM_USER);
+      await chown(this.path(roomId, name), CONTAINER_USER, CONTAINER_USER);
     }
   }
 
@@ -142,15 +143,6 @@ export class RoomFiles {
     text: string,
   ): Promise<void> {
     return this.write(this.path(roomId, folder, name), Buffer.from(text));
-  }
-
-  /** Null when there is no such file. */
-  readFile(
-    roomId: string,
-    folder: string,
-    name: string,
-  ): Promise<Buffer | null> {
-    return readIfThere(this.path(roomId, folder, name));
   }
 
   /** A file of a player. Null when there is none with this name. */
@@ -239,7 +231,7 @@ export class RoomFiles {
     if (data === null) return false;
     const target: string = this.path(roomId, "save", SAVE);
     await this.write(target, data);
-    await chown(target, ROOM_USER, ROOM_USER);
+    await chown(target, CONTAINER_USER, CONTAINER_USER);
     return true;
   }
 

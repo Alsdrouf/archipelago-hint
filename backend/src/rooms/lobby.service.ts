@@ -13,12 +13,7 @@ import type { Kysely, Transaction } from "kysely";
 
 import type { Account, GameChoice, NewLobby } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
-import type {
-  CatalogGame,
-  CheckedEntry,
-  GameInfo,
-  Generation,
-} from "../runner/protocol.js";
+import type { CheckedEntry, GameInfo, Generation } from "../runner/protocol.js";
 import { RoomsService, type Room } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
 
@@ -59,10 +54,12 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
   }
 
   async listGames(): Promise<GameChoice[]> {
-    return (await this.runner.games()).map(
-      ({ name, isAvailable }: CatalogGame): GameChoice => ({
+    return (await this.runner.games()).games.map(
+      ({ name, isAvailable, module, missingRoms }): GameChoice => ({
         name,
         isAvailable,
+        needsRom: !isAvailable && missingRoms.length > 0,
+        isAdded: module !== null,
       }),
     );
   }

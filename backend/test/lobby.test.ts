@@ -95,8 +95,8 @@ await describe("lobbies", () => {
   void test("the games can be listed, with their settings", async () => {
     const games: GameChoice[] = await alice.json("GET", "/games");
     assert.deepEqual(games, [
-      { name: "VVVVVV", isAvailable: true },
-      { name: "Zelda", isAvailable: false },
+      { name: "VVVVVV", isAvailable: true, needsRom: false, isAdded: false },
+      { name: "Zelda", isAvailable: false, needsRom: true, isAdded: false },
     ]);
     const { yaml }: EntryYaml = await alice.json(
       "GET",

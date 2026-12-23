@@ -6,7 +6,7 @@ import {
 } from "kysely";
 import { Pool } from "pg";
 
-import type { Role, RoomSettings } from "../contract.js";
+import type { ApworldState, Role, RoomSettings } from "../contract.js";
 import type { GameInfo } from "../runner/protocol.js";
 
 /** The part of Better Auth's user table that this app reads and writes itself. */
@@ -65,12 +65,29 @@ type RoomEntryTable = {
   isReady: Generated<boolean>;
 };
 
+/** An .apworld file that someone sent. The runner has the file. */
+type ApworldTable = {
+  id: string;
+  /** Null when the account was deleted. */
+  userId: string | null;
+  /** The name of its Python module, and so of the file. */
+  module: string;
+  game: string | null;
+  version: string | null;
+  requirements: JSONColumnType<string[]>;
+  size: number;
+  state: Generated<ApworldState>;
+  note: string | null;
+  createdAt: Generated<Date>;
+};
+
 export type Database = {
   user: UserTable;
   room: RoomTable;
   roomModerator: RoomModeratorTable;
   roomPlayer: RoomPlayerTable;
   roomEntry: RoomEntryTable;
+  apworld: ApworldTable;
 };
 
 /** NestJS can't inject by type here, as Kysely's is generic. */

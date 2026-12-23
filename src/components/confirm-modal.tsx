@@ -1,7 +1,7 @@
 "use client";
 
 import { Alert, Button, Group, Modal, Stack, Text } from "@mantine/core";
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 
 import { errorMessage } from "@/lib/api";
 
@@ -14,6 +14,8 @@ export type Confirmation = {
 
 type ConfirmModalProps = {
   confirmation: Confirmation;
+  /** More to know or fill in. */
+  children?: ReactNode;
   /** Throws when it fails. The message is then shown. */
   onConfirm: () => Promise<void>;
   /** Also after it is done. */
@@ -23,6 +25,7 @@ type ConfirmModalProps = {
 /** Asks before doing something, and closes once it is done. */
 export function ConfirmModal({
   confirmation: { title, text, button, isRisky },
+  children,
   onConfirm,
   onClose,
 }: ConfirmModalProps): ReactElement {
@@ -45,7 +48,12 @@ export function ConfirmModal({
     <Modal opened onClose={(): void => onClose(false)} title={title}>
       <Stack>
         <Text size="sm">{text}</Text>
-        {error !== null && <Alert color="red">{error}</Alert>}
+        {children}
+        {error !== null && (
+          <Alert color="red" style={{ overflowWrap: "anywhere" }}>
+            {error}
+          </Alert>
+        )}
         <Group justify="flex-end">
           <Button
             variant="default"

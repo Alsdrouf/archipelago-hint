@@ -91,6 +91,29 @@ const MIGRATIONS: Record<string, Migration> = {
         .execute();
     },
   },
+  "003-apworlds": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .createTable("apworld")
+        .addColumn("id", "text", (column) => column.primaryKey())
+        .addColumn("userId", "text", (column) =>
+          column.references("user.id").onDelete("set null"),
+        )
+        .addColumn("module", "text", (column) => column.notNull())
+        .addColumn("game", "text")
+        .addColumn("version", "text")
+        .addColumn("requirements", "jsonb", (column) => column.notNull())
+        .addColumn("size", "integer", (column) => column.notNull())
+        .addColumn("state", "text", (column) =>
+          column.notNull().defaultTo("pending"),
+        )
+        .addColumn("note", "text")
+        .addColumn("createdAt", "timestamptz", (column) =>
+          column.notNull().defaultTo(sql`now()`),
+        )
+        .execute();
+    },
+  },
 };
 
 const provider: MigrationProvider = {

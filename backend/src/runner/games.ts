@@ -9,31 +9,21 @@ import * as z from "zod";
 
 import {
   gameInfo,
-  type CatalogGame,
   type CheckedEntry,
   type GameInfo,
   type Generation,
 } from "./protocol.js";
+import { readAnswer } from "./answer.js";
 import type { RunnerConfig } from "./config.js";
+import type { Library } from "./library.js";
 import { Queue } from "./queue.js";
-import type { RoomContainers } from "./room-containers.js";
+import type { Mount, RoomContainers } from "./room-containers.js";
 import { FileTooLargeError, type RoomFiles } from "./room-files.js";
 
 const CHECK_TIMEOUT_MS = 60_000;
 const GENERATE_TIMEOUT_MS: number = 20 * 60_000;
 /** How much of the generator's log is kept, in characters. */
 const LOG_MAX = 20_000;
-/** Next to the folders of the rooms, whose names are longer. */
-const CATALOG = "catalog";
-
-const problem = z.object({ problem: z.string() });
-const catalog: z.ZodType<CatalogGame[]> = z.array(
-  z.object({
-    name: z.string(),
-    isAvailable: z.boolean(),
-    template: z.string().regex(/^\d+\.yaml$/),
-  }),
-);
 const checked = z.object({
   entries: z.array(
     z.object({ name: z.string(), game: z.string(), yaml: z.string() }),
@@ -54,38 +44,20 @@ export class Games {
   /** One at a time, as large games need a lot of memory. */
   private readonly generations: Queue = new Queue(1, 50);
   private readonly jobs: Map<string, Job> = new Map<string, Job>();
-  private catalog: Promise<CatalogGame[]> | undefined;
   private checkCount = 0;
 
   constructor(
     private readonly config: RunnerConfig,
     private readonly files: RoomFiles,
     private readonly containers: RoomContainers,
+    private readonly library: Library,
   ) {}
-
-  /** The scripts print an answer as their last line, or a problem. */
-  private answer<T>(output: string, schema: z.ZodType<T>, tooLarge: string): T {
-    const line: string = output.trim().split("\n").at(-1) ?? "";
-    let value: unknown;
-    try {
-      value = JSON.parse(line);
-    } catch {
-      this.logger.error(`A script printed: ${output.slice(-500)}`);
-      // It was stopped, for using too much memory or time.
-      throw new UnprocessableEntityException(tooLarge);
-    }
-    const refused = problem.safeParse(value);
-    if (refused.success) {
-      throw new UnprocessableEntityException(refused.data.problem);
-    }
-    return schema.parse(value);
-  }
 
   /** Puts a generated game in place, and reads it. */
   async add(id: string, address: string, game: Readable): Promise<GameInfo> {
     try {
       await this.files.create(id, game);
-      const { game: info } = this.answer(
+      const { game: info } = readAnswer(
         await this.containers.readGame(id, address),
         z.object({ game: gameInfo }),
         "This game is too large to be read.",
@@ -101,47 +73,6 @@ export class Games {
     }
   }
 
-  /** The games that can be generated. They only change with the image. */
-  list(): Promise<CatalogGame[]> {
-    this.catalog ??= this.loadCatalog().catch((error: unknown): never => {
-      this.catalog = undefined;
-      throw error;
-    });
-    return this.catalog;
-  }
-
-  private async loadCatalog(): Promise<CatalogGame[]> {
-    await this.files.makeFolder(CATALOG, "", true);
-    await this.containers.runOnce({
-      name: CATALOG,
-      image: this.config.generatorImage,
-      command: ["python", "generator.py", "catalog"],
-      mounts: [{ target: "/catalog", subpath: CATALOG, readOnly: false }],
-      memoryMb: this.config.memoryMb,
-      timeoutMs: CHECK_TIMEOUT_MS,
-    });
-    const data: Buffer | null = await this.files.readFile(
-      CATALOG,
-      "",
-      "games.json",
-    );
-    return catalog.parse(JSON.parse(data?.toString("utf8") ?? "null"));
-  }
-
-  /** The settings to start from. Null when there is no such game. */
-  async template(name: string): Promise<string | null> {
-    const game: CatalogGame | undefined = (await this.list()).find(
-      (one: CatalogGame): boolean => one.name === name,
-    );
-    if (!game) return null;
-    const data: Buffer | null = await this.files.readFile(
-      CATALOG,
-      "",
-      game.template,
-    );
-    return data?.toString("utf8") ?? null;
-  }
-
   check(id: string, yaml: string): Promise<CheckedEntry[]> {
     this.checkCount += 1;
     const folder = `check-${String(this.checkCount)}`;
@@ -149,17 +80,26 @@ export class Games {
       try {
         await this.files.makeFolder(id, folder, false);
         await this.files.writeText(id, folder, "new.yaml", yaml);
-        const output: string = await this.containers.runOnce({
-          name: `${id}-${folder}`,
-          image: this.config.generatorImage,
-          command: ["python", "generator.py", "check"],
-          mounts: [
-            { target: "/players", subpath: `${id}/${folder}`, readOnly: true },
-          ],
-          memoryMb: Math.min(1024, this.config.generatorMemoryMb),
-          timeoutMs: CHECK_TIMEOUT_MS,
-        });
-        return this.answer(output, checked, "These settings are too large.")
+        const output: string = await this.library.use(
+          ["catalog", "worlds"],
+          (mounts: Mount[]): Promise<string> =>
+            this.containers.runOnce({
+              name: `${id}-${folder}`,
+              image: this.config.generatorImage,
+              command: ["python", "generator.py", "check"],
+              mounts: [
+                {
+                  target: "/players",
+                  subpath: `${id}/${folder}`,
+                  readOnly: true,
+                },
+                ...mounts,
+              ],
+              memoryMb: Math.min(1024, this.config.generatorMemoryMb),
+              timeoutMs: CHECK_TIMEOUT_MS,
+            }),
+        );
+        return readAnswer(output, checked, "These settings are too large.")
           .entries;
       } finally {
         await this.files.remove(id, folder);
@@ -196,20 +136,29 @@ export class Games {
         }
         // Stopping it before the container exists wouldn't do anything.
         if (this.isCancelled(job)) return;
-        const output: string = await this.containers.runOnce({
-          name: `${id}-generate`,
-          image: this.config.generatorImage,
-          command: ["python", "generator.py", "generate"],
-          mounts: [
-            { target: "/players", subpath: `${id}/players`, readOnly: true },
-            { target: "/output", subpath: `${id}/output`, readOnly: false },
-          ],
-          memoryMb: this.config.generatorMemoryMb,
-          timeoutMs: GENERATE_TIMEOUT_MS,
-        });
+        const output: string = await this.library.use(
+          ["catalog", "worlds", "roms"],
+          (mounts: Mount[]): Promise<string> =>
+            this.containers.runOnce({
+              name: `${id}-generate`,
+              image: this.config.generatorImage,
+              command: ["python", "generator.py", "generate"],
+              mounts: [
+                {
+                  target: "/players",
+                  subpath: `${id}/players`,
+                  readOnly: true,
+                },
+                { target: "/output", subpath: `${id}/output`, readOnly: false },
+                ...mounts,
+              ],
+              memoryMb: this.config.generatorMemoryMb,
+              timeoutMs: GENERATE_TIMEOUT_MS,
+            }),
+        );
         if (this.isCancelled(job)) return;
         log = output.trim().split("\n").slice(0, -1).join("\n").slice(-LOG_MAX);
-        const { file } = this.answer(
+        const { file } = readAnswer(
           output,
           z.object({ file: z.string().regex(/^[\w.-]+\.zip$/) }),
           "Archipelago was stopped, as this game needs too much memory or time.",

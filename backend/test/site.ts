@@ -71,9 +71,15 @@ export class Visitor {
         "x-client-address": this.ip,
         ...(origin !== null && { origin }),
         ...(this.cookie && { cookie: this.cookie }),
-        ...(body !== undefined && { "content-type": "application/json" }),
+        ...(body !== undefined && {
+          "content-type":
+            typeof body === "string" ? "application/zip" : "application/json",
+        }),
       },
-      ...(body !== undefined && { body: JSON.stringify(body) }),
+      ...(body !== undefined && {
+        // Text stands for a file.
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      }),
     });
     for (const cookie of response.headers.getSetCookie()) {
       this.cookie = cookie.split(";", 1)[0] ?? "";
