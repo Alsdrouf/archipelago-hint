@@ -7,6 +7,7 @@ import { AddedGamesService } from "./added-games/added-games.service.js";
 import { AccountController } from "./auth/account.controller.js";
 import { AUTH, type Auth } from "./auth/auth.js";
 import { SessionGuard } from "./auth/session.guard.js";
+import { SignInMethodsService } from "./auth/sign-in-methods.service.js";
 import { CONFIG, type Config } from "./config.js";
 import { DATABASE, type Database } from "./database/database.js";
 import { HealthController } from "./health.controller.js";
@@ -48,6 +49,7 @@ export class AppModule {
         LobbyService,
         RoomsService,
         RunnerClient,
+        SignInMethodsService,
         UsersService,
       ],
     };

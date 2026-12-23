@@ -28,6 +28,11 @@ export const config: Config = {
   databaseUrl: databaseUrl.href,
   authSecret: "a-secret-that-is-only-for-the-tests!",
   siteOrigin: SITE,
+  signIn: {
+    google: { clientId: "google-id", clientSecret: "google-secret" },
+    discord: { clientId: "discord-id", clientSecret: "discord-secret" },
+    hasPasskeys: true,
+  },
   firstAdmin: ADMIN,
   rooms: {
     addresses: {
@@ -49,12 +54,24 @@ async function onServer(command: string): Promise<void> {
   await client.end();
 }
 
+/** For what can't be done through the API, such as letting time pass. */
+export async function onDatabase(
+  command: string,
+  values: unknown[] = [],
+): Promise<Record<string, unknown>[]> {
+  const client: Client = new Client({ connectionString: databaseUrl.href });
+  await client.connect();
+  const { rows } = await client.query<Record<string, unknown>>(command, values);
+  await client.end();
+  return rows;
+}
+
 let app: RunningApp;
 let address = 0;
 
 /** A browser with its own cookies. Each has its own address, unless one is given. */
 export class Visitor {
-  private cookie = "";
+  readonly cookies: Map<string, string> = new Map<string, string>();
   constructor(
     private readonly ip: string = `10.0.0.${String((address += 1))}`,
   ) {}
@@ -66,11 +83,16 @@ export class Visitor {
     origin: string | null = SITE,
   ): Promise<Response> {
     const response: Response = await fetch(`${apiUrl()}/api${path}`, {
+      redirect: "manual",
       method,
       headers: {
         "x-client-address": this.ip,
         ...(origin !== null && { origin }),
-        ...(this.cookie && { cookie: this.cookie }),
+        ...(this.cookies.size > 0 && {
+          cookie: [...this.cookies]
+            .map(([name, value]): string => `${name}=${value}`)
+            .join("; "),
+        }),
         ...(body !== undefined && {
           "content-type":
             typeof body === "string" ? "application/zip" : "application/json",
@@ -82,7 +104,13 @@ export class Visitor {
       }),
     });
     for (const cookie of response.headers.getSetCookie()) {
-      this.cookie = cookie.split(";", 1)[0] ?? "";
+      const [pair = "", ...attributes]: string[] = cookie.split(";");
+      const [name = "", ...value]: string[] = pair.split("=");
+      const isGone: boolean = attributes.some(
+        (one: string): boolean => one.trim().toLowerCase() === "max-age=0",
+      );
+      if (isGone) this.cookies.delete(name);
+      else this.cookies.set(name, value.join("="));
     }
     return response;
   }

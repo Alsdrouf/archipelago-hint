@@ -10,7 +10,10 @@ import { callApi } from "@/lib/api";
 
 export type UserAction =
   | { kind: "role"; user: ManagedUser; role: Role }
-  | { kind: "block" | "unblock" | "reset" | "delete"; user: ManagedUser };
+  | {
+      kind: "block" | "unblock" | "reset" | "two-factor" | "delete";
+      user: ManagedUser;
+    };
 
 const ROLE_RIGHTS: Record<Role, string> = {
   user: "Users can only manage their own account.",
@@ -40,7 +43,7 @@ function describe(action: UserAction): Confirmation {
     case "unblock":
       return {
         title: `Unblock ${name}?`,
-        text: "They can sign in again with the same password.",
+        text: "They can sign in again as before.",
         button: "Unblock",
         isRisky: false,
       };
@@ -50,6 +53,13 @@ function describe(action: UserAction): Confirmation {
         text: "They are signed out, and you get a new password to give them.",
         button: "Reset password",
         isRisky: false,
+      };
+    case "two-factor":
+      return {
+        title: `Turn off two-step sign-in for ${name}?`,
+        text: "Their password alone is then enough. Only do this when you are sure that it is them asking.",
+        button: "Turn off",
+        isRisky: true,
       };
     case "delete":
       return {
@@ -81,6 +91,9 @@ async function run(action: UserAction): Promise<string | null> {
       )) as ResetPasswordResponse;
       return password;
     }
+    case "two-factor":
+      await callApi("DELETE", `${path}/two-factor`);
+      return null;
     case "delete":
       await callApi("DELETE", path);
       return null;

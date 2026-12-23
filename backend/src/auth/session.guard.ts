@@ -15,9 +15,11 @@ import type { Request } from "express";
 
 import { ROLES, type Account, type Role } from "../contract.js";
 import { AUTH, type Auth } from "./auth.js";
+import { isRecent, SIGN_IN_AGAIN } from "./recent.js";
 
 const IS_PUBLIC = "isPublic";
 const ALLOWED_ROLES = "allowedRoles";
+const NEEDS_RECENT = "needsRecentSignIn";
 
 /** Open to everyone. Without this, a route needs an account. */
 export const Public = (): CustomDecorator => SetMetadata(IS_PUBLIC, true);
@@ -25,6 +27,10 @@ export const Public = (): CustomDecorator => SetMetadata(IS_PUBLIC, true);
 /** Only for these roles. */
 export const AllowRoles = (...roles: Role[]): CustomDecorator =>
   SetMetadata(ALLOWED_ROLES, roles);
+
+/** For what someone who finds an open browser should not be able to do. */
+export const NeedsRecentSignIn = (): CustomDecorator =>
+  SetMetadata(NEEDS_RECENT, true);
 
 type RequestWithAccount = Request & { account?: Account };
 
@@ -79,6 +85,15 @@ export class SessionGuard implements CanActivate {
     >(ALLOWED_ROLES, targets);
     if (roles && !roles.includes(account.role)) {
       throw new ForbiddenException("Your account isn't allowed to do this.");
+    }
+    if (
+      this.reflector.getAllAndOverride<true | undefined>(
+        NEEDS_RECENT,
+        targets,
+      ) &&
+      !isRecent(session.session.createdAt)
+    ) {
+      throw new ForbiddenException(SIGN_IN_AGAIN);
     }
     request.account = account;
     return true;

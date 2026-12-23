@@ -69,6 +69,15 @@ export class UsersController {
     return this.users.resetPassword(account.id, id);
   }
 
+  @Delete(":id/two-factor")
+  @HttpCode(204)
+  turnOffTwoFactor(
+    @CurrentAccount() account: Account,
+    @Param("id") id: string,
+  ): Promise<void> {
+    return this.users.turnOffTwoFactor(account.id, id);
+  }
+
   @Delete(":id")
   @HttpCode(204)
   remove(

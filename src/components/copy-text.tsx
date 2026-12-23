@@ -7,7 +7,9 @@ import type { ReactElement } from "react";
 export function CopyText({ value }: { value: string }): ReactElement {
   return (
     <Group gap="xs">
-      <Code fz="md">{value}</Code>
+      <Code fz="md" style={{ overflowWrap: "anywhere", whiteSpace: "normal" }}>
+        {value}
+      </Code>
       <CopyButton value={value}>
         {({ copied, copy }): ReactElement => (
           <Button size="compact-sm" variant="default" onClick={copy}>

@@ -7,7 +7,7 @@ import { json } from "express";
 import type { Kysely } from "kysely";
 
 import { AppModule } from "./app.module.js";
-import { AUTH_PATHS, createAuth, migrateAuth, type Auth } from "./auth/auth.js";
+import { authPaths, createAuth, migrateAuth, type Auth } from "./auth/auth.js";
 import { requireOwnOrigin } from "./auth/origin.js";
 import type { Config } from "./config.js";
 import { openDatabase, type Database } from "./database/database.js";
@@ -35,13 +35,11 @@ export async function startApp(config: Config): Promise<RunningApp> {
   app.setGlobalPrefix("api", { exclude: ["internal/*path"] });
   app.use("/api", requireOwnOrigin(config.siteOrigin));
   app.use(json({ limit: "1mb" }));
-  app
-    .getHttpAdapter()
-    .getInstance()
-    .post(
-      AUTH_PATHS.map((path: string): string => `/api/auth${path}`),
-      toNodeHandler(auth),
-    );
+  const toRoute = (path: string): string => `/api/auth${path}`;
+  const { get, post } = authPaths(config);
+  const http = app.getHttpAdapter().getInstance();
+  if (get.length > 0) http.get(get.map(toRoute), toNodeHandler(auth));
+  http.post(post.map(toRoute), toNodeHandler(auth));
   serveRoomSockets(app.getHttpServer(), config);
   app.enableShutdownHooks();
   await app.listen(config.port);

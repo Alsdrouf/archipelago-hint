@@ -10,8 +10,15 @@ type AccountState = {
   account: Account | null;
   /** Where the rooms of this website are. Null without the API. */
   rooms: RoomAddresses | null;
+  /** What this website offers, besides a password. */
+  signIn: AccountResponse["signIn"];
   /** Asks the server who is signed in. */
   refresh: () => Promise<void>;
+};
+
+const NOTHING_ELSE: AccountResponse["signIn"] = {
+  providers: [],
+  hasPasskeys: false,
 };
 
 /** Kept by the server, in a cookie that scripts can't read. */
@@ -20,15 +27,21 @@ export const useAccount: UseBoundStore<StoreApi<AccountState>> =
     status: "loading",
     account: null,
     rooms: null,
+    signIn: NOTHING_ELSE,
     refresh: async (): Promise<void> => {
       try {
-        const { account, rooms } = (await callApi(
+        const { account, rooms, signIn } = (await callApi(
           "GET",
           "/account",
         )) as AccountResponse;
-        set({ status: "ready", account, rooms });
+        set({ status: "ready", account, rooms, signIn });
       } catch {
-        set({ status: "off", account: null, rooms: null });
+        set({
+          status: "off",
+          account: null,
+          rooms: null,
+          signIn: NOTHING_ELSE,
+        });
       }
     },
   }));

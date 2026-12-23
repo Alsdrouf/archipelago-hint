@@ -280,6 +280,7 @@ def try_games(templates: dict[str, str]) -> dict[str, str | None]:
     waiting = list(templates)
     running: dict[str, tuple] = {}
     problems: dict[str, str | None] = {}
+    attempts: dict[str, int] = {}
     while waiting or running:
         while waiting and len(running) < min(os.cpu_count() or 1, 6):
             name = waiting.pop(0)
@@ -296,6 +297,10 @@ def try_games(templates: dict[str, str]) -> dict[str, str | None]:
                 problems[name] = (
                     result.get() if not result.empty() else "It stopped the program."
                 )
+                attempts[name] = attempts.get(name, 0) + 1
+                if problems[name] is not None and attempts[name] < ATTEMPTS:
+                    # It can be bad luck, which must not hide the game for good.
+                    waiting.append(name)
             else:
                 continue
             del running[name]

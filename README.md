@@ -126,6 +126,48 @@ there is no admin yet. Changing them later changes nothing. There are no email
 addresses, so an admin resets forgotten passwords. Admins can't change their own role,
 so there is always one left.
 
+"Your account" in the account menu has the username and the ways to sign in:
+
+- **Two-step sign-in** also asks for a code from an authenticator app after the password.
+  It comes with backup codes. Someone who lost both can ask an admin, who can turn it off
+  under "Manage users".
+- **Passkeys** use a fingerprint, a face or a PIN instead of the password and the code.
+  Browsers only allow them on sites with HTTPS and a name, or on `localhost`. They belong
+  to the host in `SITE_URL`, so they stop working when it changes.
+- **Google and Discord** only show up when they are set up, see below. The website asks
+  them who someone is, and keeps nothing else: no email address, and no name from Google.
+
+Adding or removing one of these needs a sign-in from the last 24 hours.
+
+### Sign in with Google or Discord
+
+Both are optional. Each needs an app that you register there, and restarting the website
+after adding its settings to the `.env` file. Replace `https://hints.example.com` by your
+`SITE_URL`, or by `http://localhost:3000` in development. An app can have several of these
+addresses, so one works for both.
+
+**Discord**
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and
+   choose "New Application". People see its name when signing in.
+2. Under "OAuth2", add this redirect and save:
+   `https://hints.example.com/api/auth/callback/discord`
+3. On the same page, copy the client ID to `DISCORD_CLIENT_ID`. Choose "Reset Secret" and
+   copy the client secret to `DISCORD_CLIENT_SECRET`.
+
+**Google**
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/auth/overview), make a
+   project and choose "Get started". Fill in the name of the site and your address, and
+   choose "External" as the audience.
+2. Under "Clients", choose "Create client" and "Web application". Add this under
+   "Authorized redirect URIs":
+   `https://hints.example.com/api/auth/callback/google`
+3. Copy the client ID to `GOOGLE_CLIENT_ID` and the client secret to
+   `GOOGLE_CLIENT_SECRET`. Google only shows the secret now.
+4. Under "Audience", choose "Publish app". Until then, only the test users listed there
+   can sign in.
+
 `backend/` holds the API: [NestJS](https://nestjs.com) with
 [Better Auth](https://better-auth.com) and PostgreSQL. Browsers only reach it through
 the website, which passes `/api` on to the address in `API_URL`. Without `API_URL`, the
@@ -217,21 +259,23 @@ reverse proxy with HTTPS in front. It has to pass on the `Host` header and add t
 visitor's address to `X-Forwarded-For`, which limits how often someone can try
 passwords. Traefik and Caddy do both by themselves. These can be set in the `.env` file:
 
-| Setting               | Default       | Use                                                                    |
-| --------------------- | ------------- | ---------------------------------------------------------------------- |
-| `SITE_URL`            |               | Required. The address people open, such as `https://hints.example.com` |
-| `AUTH_SECRET`         |               | Required. Random text, at least 32 characters                          |
-| `POSTGRES_PASSWORD`   |               | Required. Letters and digits, set when the database is first made      |
-| `INTERNAL_SECRET`     |               | Required. Other random text, at least 32 characters                    |
-| `ROOM_DOMAIN`         | As `SITE_URL` | Where games connect. It must lead straight to this server              |
-| `ROOM_PORTS`          | `28000-28049` | One port for each room, so also how many there can be                  |
-| `ROOM_SLEEP_MINUTES`  | `120`         | When unused rooms go to sleep. `0` is never                            |
-| `ROOM_MEMORY_MB`      | `512`         | The most memory for one room                                           |
-| `GENERATOR_MEMORY_MB` | `2048`        | The most memory for making a game, one at a time                       |
-| `ADMIN_USERNAME`      |               | The first admin                                                        |
-| `ADMIN_PASSWORD`      |               | The first admin's password, at least 10 characters                     |
-| `WEB_PORT`            | `3000`        | Port on the server                                                     |
-| `WEB_BIND`            | `127.0.0.1`   | Set to `0.0.0.0` to allow access from other computers                  |
+| Setting                                      | Default       | Use                                                                    |
+| -------------------------------------------- | ------------- | ---------------------------------------------------------------------- |
+| `SITE_URL`                                   |               | Required. The address people open, such as `https://hints.example.com` |
+| `AUTH_SECRET`                                |               | Required. Random text, at least 32 characters                          |
+| `POSTGRES_PASSWORD`                          |               | Required. Letters and digits, set when the database is first made      |
+| `INTERNAL_SECRET`                            |               | Required. Other random text, at least 32 characters                    |
+| `ROOM_DOMAIN`                                | As `SITE_URL` | Where games connect. It must lead straight to this server              |
+| `ROOM_PORTS`                                 | `28000-28049` | One port for each room, so also how many there can be                  |
+| `ROOM_SLEEP_MINUTES`                         | `120`         | When unused rooms go to sleep. `0` is never                            |
+| `ROOM_MEMORY_MB`                             | `512`         | The most memory for one room                                           |
+| `GENERATOR_MEMORY_MB`                        | `2048`        | The most memory for making a game, one at a time                       |
+| `ADMIN_USERNAME`                             |               | The first admin                                                        |
+| `ADMIN_PASSWORD`                             |               | The first admin's password, at least 10 characters                     |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`   |               | Sign in with Google, see [Accounts](#accounts)                         |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` |               | Sign in with Discord                                                   |
+| `WEB_PORT`                                   | `3000`        | Port on the server                                                     |
+| `WEB_BIND`                                   | `127.0.0.1`   | Set to `0.0.0.0` to allow access from other computers                  |
 
 Open the ports of the rooms in the firewall. They don't go through the reverse proxy, so
 with a service such as Cloudflare in front of the website, set `ROOM_DOMAIN` to a name

@@ -5,13 +5,14 @@ import { useDisclosure } from "@mantine/hooks";
 import { usePathname } from "next/navigation";
 import { useEffect, type ReactElement } from "react";
 
-import { ChangePasswordModal, SignInModal } from "@/components/account-modals";
+import { SignInModal } from "@/components/sign-in-modal";
 import { useAccount } from "@/lib/account-store";
 import { callApi } from "@/lib/api";
 
 type PageLink = { label: string; path: string; adminOnly: boolean };
 
 const PAGES: readonly PageLink[] = [
+  { label: "Your account", path: "/account", adminOnly: false },
   { label: "Rooms", path: "/rooms", adminOnly: false },
   { label: "Games", path: "/games", adminOnly: false },
   { label: "Manage users", path: "/admin/users", adminOnly: true },
@@ -25,7 +26,6 @@ export function AccountMenu(): ReactElement | null {
     ({ path: page }: PageLink): boolean => path.startsWith(page),
   );
   const [signingIn, signIn] = useDisclosure(false);
-  const [changing, change] = useDisclosure(false);
   useEffect((): void => void refresh(), [refresh]);
 
   async function signOut(): Promise<void> {
@@ -66,13 +66,11 @@ export function AccountMenu(): ReactElement | null {
                 {label}
               </Menu.Item>
             ))}
-            <Menu.Item onClick={change.open}>Change password</Menu.Item>
             <Menu.Item onClick={(): void => void signOut()}>Sign out</Menu.Item>
           </Menu.Dropdown>
         </Menu>
       )}
       <SignInModal opened={signingIn} onClose={signIn.close} />
-      <ChangePasswordModal opened={changing} onClose={change.close} />
     </>
   );
 }

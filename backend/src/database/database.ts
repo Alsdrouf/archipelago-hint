@@ -12,15 +12,42 @@ import type { GameInfo } from "../runner/protocol.js";
 /** The part of Better Auth's user table that this app reads and writes itself. */
 type UserTable = {
   id: string;
+  name: string;
+  /** A made-up one, see placeholderEmail. */
+  email: string;
   /** Lower case, for signing in. */
   username: string;
   /** As it was typed when signing up. */
   displayUsername: string;
   role: Role;
   banned: boolean | null;
+  twoFactorEnabled: boolean | null;
   createdAt: Date;
   updatedAt: Date;
 };
+
+/** Of Better Auth: a password, or an account of another website. */
+type AccountTable = {
+  id: string;
+  /** Who it is there. For a password, the same as userId. */
+  accountId: string;
+  providerId: string;
+  userId: string;
+  password: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+/** Of Better Auth. */
+type PasskeyTable = {
+  id: string;
+  userId: string;
+  name: string | null;
+  createdAt: Date | null;
+};
+
+/** Of Better Auth: the secrets behind the codes. */
+type TwoFactorTable = { userId: string };
 
 type RoomTable = {
   id: string;
@@ -83,6 +110,9 @@ type ApworldTable = {
 
 export type Database = {
   user: UserTable;
+  account: AccountTable;
+  passkey: PasskeyTable;
+  twoFactor: TwoFactorTable;
   room: RoomTable;
   roomModerator: RoomModeratorTable;
   roomPlayer: RoomPlayerTable;

@@ -12,7 +12,8 @@ export type AccountField<Name extends string> = {
   label: string;
   description?: string;
   /** What password managers put in it. */
-  autoComplete: "username" | "current-password" | "new-password";
+  autoComplete:
+    "username" | "current-password" | "new-password" | "one-time-code" | "off";
   /** Says what is wrong with a value, or null. */
   validate: (value: string, values: Record<Name, string>) => string | null;
 };
@@ -22,14 +23,18 @@ type AccountFormProps<Name extends string> = {
   submitLabel: string;
   /** Throws when it fails. The message is then shown. */
   onSubmit: (values: Record<Name, string>) => Promise<void>;
+  /** Between the boxes and the button. */
+  extra?: ReactNode;
+  /** Below the button. */
   children?: ReactNode;
 };
 
-/** The shared part of signing in, signing up and changing a password. */
+/** The shared part of everything that asks for a name, password or code. */
 export function AccountForm<Name extends string>({
   fields,
   submitLabel,
   onSubmit,
+  extra,
   children,
 }: AccountFormProps<Name>): ReactElement {
   const [error, setError] = useState<string | null>(null);
@@ -79,7 +84,7 @@ export function AccountForm<Name extends string>({
             index: number,
           ): ReactElement => {
             const Input: typeof TextInput | typeof PasswordInput =
-              autoComplete === "username" ? TextInput : PasswordInput;
+              autoComplete.endsWith("password") ? PasswordInput : TextInput;
             return (
               <Input
                 key={name}
@@ -89,13 +94,19 @@ export function AccountForm<Name extends string>({
                 description={description}
                 autoComplete={autoComplete}
                 autoCapitalize="none"
+                {...(autoComplete === "one-time-code" && {
+                  inputMode: "numeric",
+                })}
                 spellCheck={false}
                 disabled={sending}
                 data-autofocus={index === 0 || undefined}
+                // For a form that follows another one in the same window.
+                autoFocus={index === 0}
               />
             );
           },
         )}
+        {extra}
         {error !== null && <Alert color="red">{error}</Alert>}
         <Button type="submit" loading={sending}>
           {submitLabel}

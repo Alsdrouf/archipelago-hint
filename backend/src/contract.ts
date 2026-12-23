@@ -6,10 +6,18 @@
 export const ROLES = ["user", "moderator", "admin"] as const;
 export type Role = (typeof ROLES)[number];
 
+export const APP_NAME = "Archipelago Hint";
+
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 30;
+export const USERNAME_PATTERN: RegExp = /^[\w.-]+$/;
 export const PASSWORD_MIN = 10;
 export const PASSWORD_MAX = 128;
+
+/** Other websites that people can sign in with. */
+export const SIGN_IN_PROVIDERS = ["google", "discord"] as const;
+export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
+export const PASSKEY_NAME_MAX = 60;
 
 export type Account = {
   id: string;
@@ -29,10 +37,44 @@ export type AccountResponse = {
   /** Null when nobody is signed in. */
   account: Account | null;
   rooms: RoomAddresses;
+  /** What this website offers, besides a password. */
+  signIn: { providers: SignInProvider[]; hasPasskeys: boolean };
 };
+
+export type Passkey = {
+  id: string;
+  name: string;
+  /** ISO 8601. */
+  createdAt: string | null;
+};
+
+/** GET /api/account/sign-in-methods */
+export type SignInMethods = {
+  hasPassword: boolean;
+  /** Whether it asks for a code after the password. */
+  hasTwoFactor: boolean;
+  providers: SignInProvider[];
+  passkeys: Passkey[];
+};
+
+/** POST /api/auth/sign-in/username and others. */
+export type SignInResponse = {
+  /** Then a code has to be entered first. */
+  twoFactorRedirect?: boolean;
+};
+
+/** POST /api/auth/sign-in/social and /api/auth/link-social */
+export type ProviderResponse = { url: string };
+
+/** POST /api/auth/two-factor/enable */
+export type TwoFactorSetup = { totpURI: string; backupCodes: string[] };
+
+/** POST /api/auth/two-factor/generate-backup-codes */
+export type BackupCodesResponse = { backupCodes: string[] };
 
 export type ManagedUser = Account & {
   blocked: boolean;
+  hasTwoFactor: boolean;
   /** ISO 8601. */
   createdAt: string;
 };

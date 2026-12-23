@@ -57,6 +57,10 @@ services:
       SITE_URL: ${SITE_URL:?Set it in .env to the address of the site, such as https://hints.example.com}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
       INTERNAL_SECRET: ${INTERNAL_SECRET:?Set it in .env}
       RUNNER_URL: http://runner:4001
       GATEWAY_HOST: gateway

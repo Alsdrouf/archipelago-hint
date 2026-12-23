@@ -96,6 +96,13 @@ function UserRow({
               >
                 Reset password
               </Menu.Item>
+              {user.hasTwoFactor && (
+                <Menu.Item
+                  onClick={(): void => onAction({ kind: "two-factor", user })}
+                >
+                  Turn off two-step sign-in
+                </Menu.Item>
+              )}
               <Menu.Item
                 onClick={(): void =>
                   onAction({ kind: user.blocked ? "unblock" : "block", user })

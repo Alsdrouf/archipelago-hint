@@ -1,7 +1,8 @@
 import { Logger } from "@nestjs/common";
 import type { Kysely } from "kysely";
 
-import { placeholderEmail, type Auth } from "../auth/auth.js";
+import type { Auth } from "../auth/auth.js";
+import { placeholderEmail } from "../auth/request-rules.js";
 import type { Config } from "../config.js";
 import type { Database } from "../database/database.js";
 

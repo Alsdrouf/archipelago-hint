@@ -38,7 +38,14 @@ export class UsersService {
       .where("username", "like", pattern);
     const [users, { total }] = await Promise.all([
       matching
-        .select(["id", "displayUsername", "role", "banned", "createdAt"])
+        .select([
+          "id",
+          "displayUsername",
+          "role",
+          "banned",
+          "twoFactorEnabled",
+          "createdAt",
+        ])
         .orderBy("username")
         .limit(PAGE_SIZE)
         .offset((page - 1) * PAGE_SIZE)
@@ -49,11 +56,19 @@ export class UsersService {
     ]);
     return {
       users: users.map(
-        ({ id, displayUsername, role, banned, createdAt }): ManagedUser => ({
+        ({
+          id,
+          displayUsername,
+          role,
+          banned,
+          twoFactorEnabled,
+          createdAt,
+        }): ManagedUser => ({
           id,
           username: displayUsername,
           role,
           blocked: banned ?? false,
+          hasTwoFactor: twoFactorEnabled ?? false,
           createdAt: createdAt.toISOString(),
         }),
       ),
@@ -87,17 +102,43 @@ export class UsersService {
   ): Promise<ResetPasswordResponse> {
     this.refuseOwn(adminId, userId);
     const { internalAdapter, password: hasher } = await this.auth.$context;
-    if (!(await internalAdapter.findCredentialAccount(userId))) {
-      throw this.notFound();
-    }
+    if (!(await internalAdapter.findUserById(userId))) throw this.notFound();
     const password: string = Array.from(
       { length: NEW_PASSWORD_LENGTH },
       (): string =>
         PASSWORD_CHARACTERS.charAt(randomInt(PASSWORD_CHARACTERS.length)),
     ).join("");
-    await internalAdapter.updatePassword(userId, await hasher.hash(password));
+    const hash: string = await hasher.hash(password);
+    if (await internalAdapter.findCredentialAccount(userId)) {
+      await internalAdapter.updatePassword(userId, hash);
+    } else {
+      // They came from Google or Discord, and may not get in there anymore.
+      await internalAdapter.linkAccount({
+        userId,
+        providerId: "credential",
+        accountId: userId,
+        password: hash,
+      });
+    }
     await this.signOutEverywhere(userId);
     return { password };
+  }
+
+  /** For someone who lost their phone and their backup codes. */
+  async turnOffTwoFactor(adminId: string, userId: string): Promise<void> {
+    this.refuseOwn(adminId, userId);
+    await this.database.transaction().execute(async (transaction) => {
+      const result = await transaction
+        .updateTable("user")
+        .set({ twoFactorEnabled: false, updatedAt: new Date() })
+        .where("id", "=", userId)
+        .executeTakeFirst();
+      if (result.numUpdatedRows === 0n) throw this.notFound();
+      await transaction
+        .deleteFrom("twoFactor")
+        .where("userId", "=", userId)
+        .execute();
+    });
   }
 
   async remove(adminId: string, userId: string): Promise<void> {

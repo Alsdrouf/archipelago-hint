@@ -1,5 +1,7 @@
+import { request, type IncomingMessage } from "node:http";
+import { PassThrough, type Duplex } from "node:stream";
+
 import Docker from "dockerode";
-import { PassThrough } from "node:stream";
 
 import type { LogLine, RoomSettings } from "../contract.js";
 import type { RunnerConfig } from "./config.js";
@@ -320,14 +322,38 @@ export class RoomContainers {
     };
   }
 
+  /**
+   * The library can do this too, but it also sends its options as text. Docker
+   * sometimes types that in the console, in front of the command.
+   */
+  private openConsole(roomId: string): Promise<Duplex> {
+    return new Promise<Duplex>((resolve, reject): void => {
+      request({
+        socketPath: this.config.dockerSocket,
+        method: "POST",
+        path: `/containers/${encodeURIComponent(this.name(roomId))}/attach?stream=1&stdin=1`,
+        headers: { Connection: "Upgrade", Upgrade: "tcp" },
+      })
+        .on("upgrade", (_: IncomingMessage, socket: Duplex): void =>
+          resolve(socket),
+        )
+        .on("response", (response: IncomingMessage): void => {
+          response.resume();
+          reject(
+            new Error(
+              `Docker refused the console: ${String(response.statusCode)}`,
+            ),
+          );
+        })
+        .on("error", reject)
+        .end();
+    });
+  }
+
   /** Types a line in the server's console. False when it doesn't run. */
   async command(roomId: string, command: string): Promise<boolean> {
     if (!(await this.isRunning(roomId))) return false;
-    const stream: NodeJS.ReadWriteStream = await this.get(roomId).attach({
-      stream: true,
-      stdin: true,
-      hijack: true,
-    });
+    const stream: Duplex = await this.openConsole(roomId);
     await new Promise<void>((resolve, reject): void => {
       stream.on("error", reject);
       stream.write(`${command}\n`, (): void => resolve());
