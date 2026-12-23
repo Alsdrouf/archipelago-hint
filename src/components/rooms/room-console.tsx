@@ -2,6 +2,7 @@
 
 import {
   COMMAND_MAX,
+  type GameForm,
   type LogLine,
   type LogResponse,
   type RoomPlayer,
@@ -15,7 +16,6 @@ import {
   ScrollArea,
   Stack,
   Text,
-  TextInput,
 } from "@mantine/core";
 import {
   memo,
@@ -23,14 +23,20 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
   type ReactElement,
   type RefObject,
   type SubmitEvent,
 } from "react";
 
 import { ColoredPart } from "@/components/colored-part";
+import { CommandInput } from "@/components/command-input";
 import { callApi, errorMessage } from "@/lib/api";
+import type { Suggestion } from "@/lib/commands";
+import {
+  getConsoleSuggestions,
+  getNeededGame,
+  type GameNames,
+} from "@/lib/console-commands";
 import {
   createLineReader,
   type ConsoleLine,
@@ -73,6 +79,43 @@ const Line = memo(function Line({
   );
 });
 
+/** The names of a game's items and locations. Null until they are there. */
+function useGameNames(game: string | null): GameNames | null {
+  const [names, setNames] = useState<Record<string, GameNames>>({});
+  const isMissing: boolean = game !== null && !(game in names);
+
+  useEffect((): (() => void) | undefined => {
+    if (game === null || !isMissing) return undefined;
+    const wanted: string = game;
+    const controller: AbortController = new AbortController();
+    async function load(): Promise<void> {
+      try {
+        const { items, locations } = (await callApi(
+          "GET",
+          `/games/form?name=${encodeURIComponent(wanted)}`,
+          { signal: controller.signal },
+        )) as GameForm;
+        setNames(
+          (current: Record<string, GameNames>): Record<string, GameNames> => ({
+            ...current,
+            [wanted]: {
+              items: [...new Set<string>(items)],
+              locations: [...new Set<string>(locations)],
+            },
+          }),
+        );
+      } catch {
+        // This website may not have the game of an imported room. Then the
+        // names are typed.
+      }
+    }
+    void load();
+    return (): void => controller.abort();
+  }, [game, isMissing]);
+
+  return game === null ? null : (names[game] ?? null);
+}
+
 /** What the server of a room prints, and a box to type commands in. */
 export function RoomConsole({
   roomId,
@@ -98,6 +141,13 @@ export function RoomConsole({
   );
   const [error, setError] = useState<string | null>(null);
   const [command, setCommand] = useState<string>("");
+  const gameNames: GameNames | null = useGameNames(
+    getNeededGame(command, players),
+  );
+  const suggestions: Suggestion[] = useMemo(
+    (): Suggestion[] => getConsoleSuggestions(command, players, gameNames),
+    [command, players, gameNames],
+  );
   const [sending, setSending] = useState<boolean>(false);
   const viewport: RefObject<HTMLDivElement | null> =
     useRef<HTMLDivElement>(null);
@@ -197,7 +247,7 @@ export function RoomConsole({
         }}
       >
         <Group gap="xs" align="flex-start">
-          <TextInput
+          <CommandInput
             flex={1}
             aria-label="Command"
             placeholder={
@@ -206,11 +256,8 @@ export function RoomConsole({
             value={command}
             maxLength={COMMAND_MAX}
             disabled={state !== "running"}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event: ChangeEvent<HTMLInputElement>): void =>
-              setCommand(event.currentTarget.value)
-            }
+            suggestions={suggestions}
+            onChange={setCommand}
           />
           <Button
             type="submit"
@@ -223,8 +270,9 @@ export function RoomConsole({
         </Group>
       </form>
       <Text size="xs" c="dimmed">
-        Commands start with /, such as /players or /send Alice Sword. Anything
-        else is a chat message to everyone.
+        Type / for commands, and press Tab to complete them, with the names of
+        players, items and locations. Anything else is a chat message to
+        everyone.
       </Text>
     </Stack>
   );

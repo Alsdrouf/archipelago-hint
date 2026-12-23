@@ -231,7 +231,8 @@ The page has the address for the players' games, their files, and a button that 
 hints as one of them. The admin also finds there:
 
 - start, stop and restart
-- the server's console, with its commands, and colors for players, items and locations
+- the server's console, which completes commands and names, with colors for players, items
+  and locations
 - "Manage" next to each player, to release or collect, give an item, tell where an item is
   or give a free hint
 - the name, password, hint cost, and the release, collect and remaining rules
