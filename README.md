@@ -3,6 +3,21 @@
 A [Next.js](https://nextjs.org) app that connects to an [Archipelago](https://archipelago.gg)
 room. It runs with Docker Compose and uses [Mantine](https://mantine.dev) components.
 
+![The hints of a room, with its players and a live server feed](docs/images/hints.webp)
+
+- **Follow a room:** its players, their progress, and a live feed with chat and commands
+- **Work through the hints:** search them, mark priorities, and see what blocks what
+- **See what is left:** checks and items, and a tracker with maps from PopTracker packs
+- **Host games:** players set up their game in the browser, and the admin makes and runs it
+
+|                                                                                                                     |                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| ![A map with arrows between hints that depend on each other](docs/images/map.webp)<br>**What each hint unlocks**    | ![A list of checks, with those that can be reached now](docs/images/checks.webp)<br>**Checks, and which can be reached now** |
+| ![A graph of the progress of four players over time](docs/images/results.webp)<br>**Everyone's progress over time** | ![The room page with its players and the server's console](docs/images/room.webp)<br>**Running a room, with its console**    |
+| ![A lobby in which two of four players are ready](docs/images/lobby.webp)<br>**The lobby, before a game is made**   | ![A form with the settings of a game](docs/images/settings.webp)<br>**Game settings as a form, or as YAML**                  |
+
+The names and the room in these pictures are made up.
+
 ## Connect to a room
 
 Enter the server, port, slot name and, if the room has one, the password. The
@@ -371,9 +386,9 @@ docker compose -f docker-compose.prod.yml exec db pg_dump -U archipelago archipe
 ### Published images
 
 GitHub Actions tests the API, builds the images on every push to `main` and publishes them as
-`ghcr.io/alsdrouf/archipelago-hint:latest` (the website),
-`ghcr.io/alsdrouf/archipelago-hint-api:latest` (the API, runner and gateway) and
-`ghcr.io/alsdrouf/archipelago-hint-room:latest` (a room). Pushing a tag such as `v1.2.0` also
+`ghcr.io/alsdrouf/archipelago-web-ui:latest` (the website),
+`ghcr.io/alsdrouf/archipelago-web-ui-api:latest` (the API, runner and gateway) and
+`ghcr.io/alsdrouf/archipelago-web-ui-room:latest` (a room). Pushing a tag such as `v1.2.0` also
 publishes `1.2.0` and `1.2`. The website's image also runs alone, without hosting games.
 
 ## Develop with hot reload

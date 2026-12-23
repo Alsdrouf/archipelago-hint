@@ -11,3 +11,5 @@ backend/*
 !backend/src
 backend/src/*
 !backend/src/contract.ts
+# Pictures for the README.
+docs
