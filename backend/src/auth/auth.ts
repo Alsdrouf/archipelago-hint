@@ -4,6 +4,7 @@ import { getMigrations } from "better-auth/db/migration";
 import { admin, twoFactor, username } from "better-auth/plugins";
 import type { Kysely } from "kysely";
 
+import { writeAudit } from "../audit/audit.service.js";
 import type { Config } from "../config.js";
 import {
   APP_NAME,
@@ -166,6 +167,14 @@ export function createAuth(config: Config, database: Kysely<Database>) {
                 image: null,
               },
             };
+          },
+          after: async ({ name }): Promise<void> => {
+            await writeAudit(database, {
+              actor: name,
+              action: "account.create",
+              target: name,
+              detail: null,
+            });
           },
         },
       },

@@ -126,6 +126,11 @@ there is no admin yet. Changing them later changes nothing. There are no email
 addresses, so an admin resets forgotten passwords. Admins can't change their own role,
 so there is always one left.
 
+"Admin log" in the account menu shows admins who did what with accounts, rooms and
+games: new accounts, role changes, blocked and deleted accounts, console commands,
+approved files and so on. It keeps the names of what was deleted, never has passwords,
+and forgets everything after 180 days.
+
 "Your account" in the account menu has the username and the ways to sign in:
 
 - **Two-step sign-in** also asks for a code from an authenticator app after the password.

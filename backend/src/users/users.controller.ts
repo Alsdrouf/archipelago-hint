@@ -21,13 +21,10 @@ import {
   type UserChange,
   type UsersResponse,
 } from "../contract.js";
+import { pageQuery } from "../shared/page-query.js";
 import { parse } from "../shared/parse.js";
 import { UsersService } from "./users.service.js";
 
-const listQuery = z.object({
-  search: z.string().max(100).default(""),
-  page: z.coerce.number().int().min(1).max(100_000).default(1),
-});
 const changeBody: z.ZodType<UserChange> = z
   .strictObject({
     role: z.enum(ROLES).optional(),
@@ -46,7 +43,7 @@ export class UsersController {
   @Get()
   @Header("Cache-Control", "no-store")
   list(@Query() query: unknown): Promise<UsersResponse> {
-    const { search, page } = parse(listQuery, query);
+    const { search, page } = parse(pageQuery, query);
     return this.users.list(search, page);
   }
 
@@ -57,7 +54,7 @@ export class UsersController {
     @Param("id") id: string,
     @Body() body: unknown,
   ): Promise<void> {
-    return this.users.change(account.id, id, parse(changeBody, body));
+    return this.users.change(account, id, parse(changeBody, body));
   }
 
   @Post(":id/reset-password")
@@ -66,7 +63,7 @@ export class UsersController {
     @CurrentAccount() account: Account,
     @Param("id") id: string,
   ): Promise<ResetPasswordResponse> {
-    return this.users.resetPassword(account.id, id);
+    return this.users.resetPassword(account, id);
   }
 
   @Delete(":id/two-factor")
@@ -75,7 +72,7 @@ export class UsersController {
     @CurrentAccount() account: Account,
     @Param("id") id: string,
   ): Promise<void> {
-    return this.users.turnOffTwoFactor(account.id, id);
+    return this.users.turnOffTwoFactor(account, id);
   }
 
   @Delete(":id")
@@ -84,6 +81,6 @@ export class UsersController {
     @CurrentAccount() account: Account,
     @Param("id") id: string,
   ): Promise<void> {
-    return this.users.remove(account.id, id);
+    return this.users.remove(account, id);
   }
 }

@@ -19,6 +19,8 @@ import {
 import type { Request, Response as ExpressResponse } from "express";
 import * as z from "zod";
 
+import { AuditService } from "../audit/audit.service.js";
+import { hidePasswords } from "../audit/hide-passwords.js";
 import { AllowRoles, CurrentAccount } from "../auth/session.guard.js";
 import {
   ROOM_VIEWS,
@@ -36,7 +38,7 @@ import { parse } from "../shared/parse.js";
 import { commandBody, roomSettings } from "../shared/room-schemas.js";
 import { sendFile } from "../shared/send-file.js";
 import { gamesPerPlayer, roomName } from "./room-fields.js";
-import { RoomsService } from "./rooms.service.js";
+import { RoomsService, type Room } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
 
 const changeBody: z.ZodType<RoomChange> = z.strictObject({
@@ -55,6 +57,7 @@ export class RoomsController {
   constructor(
     @Inject(RoomsService) private readonly rooms: RoomsService,
     @Inject(RunnerClient) private readonly runner: RunnerClient,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   @Get()
@@ -174,8 +177,15 @@ export class RoomsController {
     @Param("id") id: string,
     @Body() body: unknown,
   ): Promise<void> {
-    await this.rooms.findManagedGame(account, id);
-    await this.runner.command(id, parse(commandBody, body).command);
+    const { name }: Room = await this.rooms.findManagedGame(account, id);
+    const { command } = parse(commandBody, body);
+    await this.runner.command(id, command);
+    await this.audit.record(
+      account,
+      "room.command",
+      name,
+      hidePasswords(command),
+    );
   }
 
   @Get(":id/backups")
@@ -194,8 +204,9 @@ export class RoomsController {
     @CurrentAccount() account: Account,
     @Param("id") id: string,
   ): Promise<void> {
-    await this.rooms.findManagedGame(account, id);
+    const { name }: Room = await this.rooms.findManagedGame(account, id);
     await this.runner.backUp(id);
+    await this.audit.record(account, "room.back-up", name);
   }
 
   @Post(":id/backups/:name/restore")
@@ -211,17 +222,26 @@ export class RoomsController {
   @Post(":id/moderators")
   @AllowRoles("admin")
   @HttpCode(204)
-  addModerator(@Param("id") id: string, @Body() body: unknown): Promise<void> {
-    return this.rooms.addModerator(id, parse(moderatorBody, body).username);
+  addModerator(
+    @CurrentAccount() account: Account,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.rooms.addModerator(
+      account,
+      id,
+      parse(moderatorBody, body).username,
+    );
   }
 
   @Delete(":id/moderators/:userId")
   @AllowRoles("admin")
   @HttpCode(204)
   removeModerator(
+    @CurrentAccount() account: Account,
     @Param("id") id: string,
     @Param("userId") userId: string,
   ): Promise<void> {
-    return this.rooms.removeModerator(id, userId);
+    return this.rooms.removeModerator(account, id, userId);
   }
 }

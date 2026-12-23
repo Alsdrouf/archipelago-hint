@@ -15,6 +15,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import type { Request, Response } from "express";
 import * as z from "zod";
 
+import { AuditService } from "../audit/audit.service.js";
 import { CONFIG, type Config } from "../config.js";
 import {
   PASSWORD_MAX,
@@ -55,6 +56,7 @@ export class AccountController {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(SignInMethodsService)
     private readonly methods: SignInMethodsService,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   /** Who is signed in. Also keeps a session that is in use from ending. */
@@ -90,11 +92,19 @@ export class AccountController {
 
   @Put("username")
   @HttpCode(204)
-  rename(
-    @CurrentAccount() { id }: Account,
+  async rename(
+    @CurrentAccount() account: Account,
     @Body() body: unknown,
   ): Promise<void> {
-    return this.methods.rename(id, parse(usernameBody, body).username);
+    const { username } = parse(usernameBody, body);
+    await this.methods.rename(account.id, username);
+    if (username === account.username) return;
+    await this.audit.record(
+      { username },
+      "account.rename",
+      username,
+      `Was ${account.username}`,
+    );
   }
 
   @Put("password")

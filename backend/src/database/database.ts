@@ -6,7 +6,12 @@ import {
 } from "kysely";
 import { Pool } from "pg";
 
-import type { ApworldState, Role, RoomSettings } from "../contract.js";
+import type {
+  ApworldState,
+  AuditAction,
+  Role,
+  RoomSettings,
+} from "../contract.js";
 import type { GameInfo } from "../runner/protocol.js";
 
 /** The part of Better Auth's user table that this app reads and writes itself. */
@@ -108,6 +113,16 @@ type ApworldTable = {
   createdAt: Generated<Date>;
 };
 
+/** Names rather than ids, as they have to outlive what they are about. */
+type AuditTable = {
+  id: Generated<number>;
+  createdAt: Generated<Date>;
+  actor: string;
+  action: AuditAction;
+  target: string;
+  detail: string | null;
+};
+
 export type Database = {
   user: UserTable;
   account: AccountTable;
@@ -118,6 +133,7 @@ export type Database = {
   roomPlayer: RoomPlayerTable;
   roomEntry: RoomEntryTable;
   apworld: ApworldTable;
+  audit: AuditTable;
 };
 
 /** NestJS can't inject by type here, as Kysely's is generic. */

@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 import type { Kysely, Selectable } from "kysely";
 
+import { AuditService } from "../audit/audit.service.js";
 import {
   PENDING_APWORLDS_MAX,
   type Account,
@@ -49,6 +50,7 @@ export class AddedGamesService {
   constructor(
     @Inject(DATABASE) private readonly database: Kysely<Database>,
     @Inject(RunnerClient) private readonly runner: RunnerClient,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   /** Admins see all of them, others their own and the approved ones. */
@@ -113,6 +115,12 @@ export class AddedGamesService {
         requirements: JSON.stringify(requirements),
       })
       .execute();
+    await this.audit.record(
+      account,
+      "apworld.add",
+      toFileName(info.module),
+      info.version && `Version ${info.version}`,
+    );
   }
 
   private async find(id: string): Promise<ApworldRow> {
@@ -151,6 +159,7 @@ export class AddedGamesService {
   }
 
   async decide(
+    account: Account,
     id: string,
     { isApproved, note }: ApworldDecision,
   ): Promise<void> {
@@ -161,6 +170,12 @@ export class AddedGamesService {
     if (!isApproved) {
       await this.setState(row, { state: "rejected", note: note ?? null });
       await this.runner.removeUpload(id);
+      await this.audit.record(
+        account,
+        "apworld.reject",
+        toFileName(row.module),
+        note || null,
+      );
       return;
     }
     const games: CatalogGame[] = await this.runner.approveApworld(
@@ -181,6 +196,12 @@ export class AddedGamesService {
       .where("state", "=", "approved")
       .where("id", "!=", id)
       .execute();
+    await this.audit.record(
+      account,
+      "apworld.approve",
+      toFileName(row.module),
+      row.version && `Version ${row.version}`,
+    );
   }
 
   private async setState(
@@ -208,5 +229,6 @@ export class AddedGamesService {
     if (state === "approved") await this.runner.removeApworld(module);
     else await this.runner.removeUpload(id);
     await this.database.deleteFrom("apworld").where("id", "=", id).execute();
+    await this.audit.record(account, "apworld.remove", toFileName(module));
   }
 }

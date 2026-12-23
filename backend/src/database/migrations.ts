@@ -114,6 +114,26 @@ const MIGRATIONS: Record<string, Migration> = {
         .execute();
     },
   },
+  "004-audit": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .createTable("audit")
+        .addColumn("id", "serial", (column) => column.primaryKey())
+        .addColumn("createdAt", "timestamptz", (column) =>
+          column.notNull().defaultTo(sql`now()`),
+        )
+        .addColumn("actor", "text", (column) => column.notNull())
+        .addColumn("action", "text", (column) => column.notNull())
+        .addColumn("target", "text", (column) => column.notNull())
+        .addColumn("detail", "text")
+        .execute();
+      await database.schema
+        .createIndex("audit_createdAt")
+        .on("audit")
+        .column("createdAt")
+        .execute();
+    },
+  },
 };
 
 const provider: MigrationProvider = {

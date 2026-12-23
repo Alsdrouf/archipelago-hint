@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import type { Kysely, Transaction } from "kysely";
 
+import { AuditService } from "../audit/audit.service.js";
 import type { Account, GameChoice, NewLobby } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
 import type { CheckedEntry, GameInfo, Generation } from "../runner/protocol.js";
@@ -37,6 +38,7 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     @Inject(DATABASE) private readonly database: Kysely<Database>,
     @Inject(RoomsService) private readonly rooms: RoomsService,
     @Inject(RunnerClient) private readonly runner: RunnerClient,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   /** Goes on with what was being generated when the API stopped. */
@@ -301,13 +303,15 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
       throw error;
     }
     this.follow(id);
+    await this.audit.record(account, "room.generate", room.name);
   }
 
   async cancel(account: Account, id: string): Promise<void> {
-    await this.rooms.findManaged(account, id);
+    const { name }: Room = await this.rooms.findManaged(account, id);
     // First, so that nothing that still ends can open the room.
     await this.reopen(id, "Someone who manages the room stopped it.", null);
     await this.runner.forgetGeneration(id);
+    await this.audit.record(account, "room.cancel", name);
   }
 
   private async reopen(

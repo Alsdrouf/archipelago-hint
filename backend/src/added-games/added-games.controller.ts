@@ -15,6 +15,7 @@ import {
 import type { Request, Response } from "express";
 import * as z from "zod";
 
+import { AuditService } from "../audit/audit.service.js";
 import { AllowRoles, CurrentAccount } from "../auth/session.guard.js";
 import {
   NOTE_MAX,
@@ -39,6 +40,7 @@ export class AddedGamesController {
   constructor(
     @Inject(AddedGamesService) private readonly games: AddedGamesService,
     @Inject(RunnerClient) private readonly runner: RunnerClient,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   @Get("apworlds")
@@ -70,8 +72,12 @@ export class AddedGamesController {
   @Post("apworlds/:id/decision")
   @AllowRoles("admin")
   @HttpCode(204)
-  decide(@Param("id") id: string, @Body() body: unknown): Promise<void> {
-    return this.games.decide(id, parse(decisionBody, body));
+  decide(
+    @CurrentAccount() account: Account,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.games.decide(account, id, parse(decisionBody, body));
   }
 
   @Delete("apworlds/:id")
@@ -94,17 +100,27 @@ export class AddedGamesController {
   @Post("roms")
   @AllowRoles("admin")
   @HttpCode(200)
-  addRom(
+  async addRom(
+    @CurrentAccount() account: Account,
     @Query("name") name: string,
     @Req() request: Request,
   ): Promise<string[]> {
-    return this.runner.addRom(parse(romName, name), request);
+    const names: string[] = await this.runner.addRom(
+      parse(romName, name),
+      request,
+    );
+    await this.audit.record(account, "rom.add", names.join(", "));
+    return names;
   }
 
   @Delete("roms/:id")
   @AllowRoles("admin")
   @HttpCode(204)
-  removeRom(@Param("id") id: string): Promise<void> {
-    return this.runner.removeRom(id);
+  async removeRom(
+    @CurrentAccount() account: Account,
+    @Param("id") id: string,
+  ): Promise<void> {
+    await this.runner.removeRom(id);
+    await this.audit.record(account, "rom.remove", id);
   }
 }

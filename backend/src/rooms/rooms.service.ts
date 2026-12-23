@@ -12,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { sql, type Kysely, type Selectable } from "kysely";
 
+import { AuditService } from "../audit/audit.service.js";
 import { CONFIG, type Config } from "../config.js";
 import type {
   Account,
@@ -61,6 +62,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     @Inject(DATABASE) private readonly database: Kysely<Database>,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(RunnerClient) private readonly runner: RunnerClient,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   onModuleInit(): void {
@@ -343,6 +345,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   ): Promise<string> {
     const id: string = newId();
     await this.takePort(id, name, account, "lobby", gamesPerPlayer);
+    await this.audit.record(account, "room.create", name);
     return id;
   }
 
@@ -369,6 +372,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
         })
         .where("id", "=", id)
         .execute();
+      await this.audit.record(account, "room.import", name);
       return id;
     } catch (error: unknown) {
       await this.database.deleteFrom("room").where("id", "=", id).execute();
@@ -441,6 +445,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     }
     await this.runner.remove(id);
     await this.database.deleteFrom("room").where("id", "=", id).execute();
+    await this.audit.record(account, "room.delete", room.name);
   }
 
   // Managing
@@ -450,7 +455,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     id: string,
     { name, isPublic, gamesPerPlayer, settings }: RoomChange,
   ): Promise<void> {
-    await this.findManaged(account, id);
+    const room: Room = await this.findManaged(account, id);
     const isEmpty: boolean =
       name === undefined &&
       isPublic === undefined &&
@@ -468,6 +473,23 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       .where("id", "=", id)
       .execute();
     if (settings) await this.restartIfRunning(id);
+    // Not the settings themselves, as the room's password is one of them.
+    const changes: (string | false)[] = [
+      name !== undefined && name !== room.name && `Was ${room.name}`,
+      isPublic !== undefined &&
+        isPublic !== room.isPublic &&
+        (isPublic ? "Now public" : "Now private"),
+      gamesPerPlayer !== undefined &&
+        gamesPerPlayer !== room.gamesPerPlayer &&
+        `Games per player: ${String(gamesPerPlayer)}`,
+      settings !== undefined && "Server settings",
+    ];
+    await this.audit.record(
+      account,
+      "room.change",
+      name ?? room.name,
+      changes.filter(Boolean).join(", ") || null,
+    );
   }
 
   async changeState(
@@ -483,13 +505,15 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       .execute();
     if (action !== "start") await this.runner.stop(id);
     if (action !== "stop") await this.runner.start(id, room.settings, false);
+    await this.audit.record(account, `room.${action}`, room.name);
   }
 
   async restore(account: Account, id: string, backup: string): Promise<void> {
-    await this.findManagedGame(account, id);
+    const { name }: Room = await this.findManagedGame(account, id);
     const wasRunning: boolean = await this.isRunning(id);
     await this.runner.restore(id, backup);
     if (wasRunning) await this.start(id);
+    await this.audit.record(account, "room.restore", name, backup);
   }
 
   private async isRunning(id: string): Promise<boolean> {
@@ -510,11 +534,15 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     await this.runner.start(id, settings, false);
   }
 
-  async addModerator(id: string, username: string): Promise<void> {
-    await this.find(id);
+  async addModerator(
+    account: Account,
+    id: string,
+    username: string,
+  ): Promise<void> {
+    const { name }: Room = await this.find(id);
     const user = await this.database
       .selectFrom("user")
-      .select(["id", "role"])
+      .select(["id", "role", "displayUsername"])
       .where("username", "=", username.toLowerCase())
       .executeTakeFirst();
     if (!user) throw new NotFoundException("There is no user with this name.");
@@ -528,14 +556,31 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       .values({ roomId: id, userId: user.id })
       .onConflict((conflict) => conflict.doNothing())
       .execute();
+    await this.audit.record(
+      account,
+      "room.add-moderator",
+      name,
+      user.displayUsername,
+    );
   }
 
-  async removeModerator(id: string, userId: string): Promise<void> {
+  async removeModerator(
+    account: Account,
+    id: string,
+    userId: string,
+  ): Promise<void> {
+    const { name }: Room = await this.find(id);
     await this.database
       .deleteFrom("roomModerator")
       .where("roomId", "=", id)
       .where("userId", "=", userId)
       .execute();
+    await this.audit.record(
+      account,
+      "room.remove-moderator",
+      name,
+      await this.username(userId),
+    );
   }
 
   // Playing

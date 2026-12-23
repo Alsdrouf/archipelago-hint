@@ -93,6 +93,66 @@ export type UserChange = { role?: Role; blocked?: boolean };
 /** POST /api/users/:id/reset-password */
 export type ResetPasswordResponse = { password: string };
 
+/** What the log of the admins has, by what it is about. */
+export const AUDIT_KINDS = {
+  accounts: [
+    "account.create",
+    "account.rename",
+    "account.role",
+    "account.block",
+    "account.unblock",
+    "account.reset-password",
+    "account.two-factor-off",
+    "account.delete",
+  ],
+  rooms: [
+    "room.create",
+    "room.import",
+    "room.change",
+    "room.generate",
+    "room.cancel",
+    "room.start",
+    "room.stop",
+    "room.restart",
+    "room.command",
+    "room.back-up",
+    "room.restore",
+    "room.add-moderator",
+    "room.remove-moderator",
+    "room.delete",
+  ],
+  games: [
+    "apworld.add",
+    "apworld.approve",
+    "apworld.reject",
+    "apworld.remove",
+    "rom.add",
+    "rom.remove",
+  ],
+} as const;
+export type AuditKind = keyof typeof AUDIT_KINDS;
+export type AuditAction = (typeof AUDIT_KINDS)[AuditKind][number];
+
+export type AuditEntry = {
+  id: number;
+  /** ISO 8601. */
+  createdAt: string;
+  /** The username at that time. */
+  actor: string;
+  action: AuditAction;
+  /** The name of what it was done to. */
+  target: string;
+  detail: string | null;
+};
+
+/** GET /api/audit?search=&kind=&page= */
+export type AuditResponse = {
+  entries: AuditEntry[];
+  /** How many match, over all pages. */
+  total: number;
+  pageSize: number;
+};
+
 export const RELEASE_MODES = [
   "auto",
   "enabled",

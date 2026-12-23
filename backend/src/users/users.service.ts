@@ -8,14 +8,18 @@ import {
 } from "@nestjs/common";
 import type { Kysely, SelectQueryBuilder } from "kysely";
 
+import { AuditService } from "../audit/audit.service.js";
 import { AUTH, type Auth } from "../auth/auth.js";
 import type {
+  Account,
   ManagedUser,
   ResetPasswordResponse,
+  Role,
   UserChange,
   UsersResponse,
 } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
+import { containing } from "../shared/like.js";
 
 const PAGE_SIZE = 25;
 /** Without characters that look alike, as an admin may read it out. */
@@ -28,14 +32,13 @@ export class UsersService {
   constructor(
     @Inject(DATABASE) private readonly database: Kysely<Database>,
     @Inject(AUTH) private readonly auth: Auth,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   async list(search: string, page: number): Promise<UsersResponse> {
-    // In a LIKE search, these would otherwise match anything.
-    const pattern = `%${search.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
     const matching: SelectQueryBuilder<Database, "user", object> = this.database
       .selectFrom("user")
-      .where("username", "like", pattern);
+      .where("username", "like", containing(search.toLowerCase()));
     const [users, { total }] = await Promise.all([
       matching
         .select([
@@ -78,12 +81,13 @@ export class UsersService {
   }
 
   async change(
-    adminId: string,
+    admin: Account,
     userId: string,
     { role, blocked }: UserChange,
   ): Promise<void> {
-    this.refuseOwn(adminId, userId);
-    const result = await this.database
+    this.refuseOwn(admin, userId);
+    const user = await this.find(userId);
+    await this.database
       .updateTable("user")
       .set({
         ...(role !== undefined && { role }),
@@ -91,18 +95,32 @@ export class UsersService {
         updatedAt: new Date(),
       })
       .where("id", "=", userId)
-      .executeTakeFirst();
-    if (result.numUpdatedRows === 0n) throw this.notFound();
+      .execute();
     if (blocked === true) await this.signOutEverywhere(userId);
+    if (role !== undefined && role !== user.role) {
+      await this.audit.record(
+        admin,
+        "account.role",
+        user.displayUsername,
+        `${user.role} → ${role}`,
+      );
+    }
+    if (blocked !== undefined && blocked !== (user.banned ?? false)) {
+      await this.audit.record(
+        admin,
+        blocked ? "account.block" : "account.unblock",
+        user.displayUsername,
+      );
+    }
   }
 
   async resetPassword(
-    adminId: string,
+    admin: Account,
     userId: string,
   ): Promise<ResetPasswordResponse> {
-    this.refuseOwn(adminId, userId);
+    this.refuseOwn(admin, userId);
     const { internalAdapter, password: hasher } = await this.auth.$context;
-    if (!(await internalAdapter.findUserById(userId))) throw this.notFound();
+    const { displayUsername } = await this.find(userId);
     const password: string = Array.from(
       { length: NEW_PASSWORD_LENGTH },
       (): string =>
@@ -121,36 +139,39 @@ export class UsersService {
       });
     }
     await this.signOutEverywhere(userId);
+    await this.audit.record(admin, "account.reset-password", displayUsername);
     return { password };
   }
 
   /** For someone who lost their phone and their backup codes. */
-  async turnOffTwoFactor(adminId: string, userId: string): Promise<void> {
-    this.refuseOwn(adminId, userId);
+  async turnOffTwoFactor(admin: Account, userId: string): Promise<void> {
+    this.refuseOwn(admin, userId);
+    const { displayUsername } = await this.find(userId);
     await this.database.transaction().execute(async (transaction) => {
-      const result = await transaction
+      await transaction
         .updateTable("user")
         .set({ twoFactorEnabled: false, updatedAt: new Date() })
         .where("id", "=", userId)
-        .executeTakeFirst();
-      if (result.numUpdatedRows === 0n) throw this.notFound();
+        .execute();
       await transaction
         .deleteFrom("twoFactor")
         .where("userId", "=", userId)
         .execute();
     });
+    await this.audit.record(admin, "account.two-factor-off", displayUsername);
   }
 
-  async remove(adminId: string, userId: string): Promise<void> {
-    this.refuseOwn(adminId, userId);
+  async remove(admin: Account, userId: string): Promise<void> {
+    this.refuseOwn(admin, userId);
     const { internalAdapter } = await this.auth.$context;
-    if (!(await internalAdapter.findUserById(userId))) throw this.notFound();
+    const { displayUsername } = await this.find(userId);
     await internalAdapter.deleteUser(userId);
+    await this.audit.record(admin, "account.delete", displayUsername);
   }
 
   /** This also means that there is always an admin left. */
-  private refuseOwn(adminId: string, userId: string): void {
-    if (adminId === userId) {
+  private refuseOwn(admin: Account, userId: string): void {
+    if (admin.id === userId) {
       throw new ForbiddenException("You can't do this to your own account.");
     }
   }
@@ -160,7 +181,15 @@ export class UsersService {
     await internalAdapter.deleteUserSessions(userId);
   }
 
-  private notFound(): NotFoundException {
-    return new NotFoundException("This user no longer exists.");
+  private async find(
+    userId: string,
+  ): Promise<{ displayUsername: string; role: Role; banned: boolean | null }> {
+    const user = await this.database
+      .selectFrom("user")
+      .select(["displayUsername", "role", "banned"])
+      .where("id", "=", userId)
+      .executeTakeFirst();
+    if (!user) throw new NotFoundException("This user no longer exists.");
+    return user;
   }
 }
