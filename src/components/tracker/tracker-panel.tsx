@@ -39,7 +39,7 @@ import {
   type TrackerSession,
 } from "@/lib/poptracker/use-tracker";
 import type { Manifest } from "@/lib/poptracker/types";
-import { useTrackerSettings } from "@/lib/tracker-settings";
+import { useDetailsOnHover } from "@/lib/saved-switch";
 
 const ZOOMS: { value: string; label: string }[] = [
   { value: "0.5", label: "S" },
@@ -172,7 +172,8 @@ function TrackerBody({
     key: "archipelago-hint:tracker-zoom",
     defaultValue: "0.75",
   });
-  const { detailsOnHover, setDetailsOnHover } = useTrackerSettings();
+  const { isOn: detailsOnHover, setIsOn: setDetailsOnHover } =
+    useDetailsOnHover();
   const [chosenRoot, setChosenRoot] = useState<string>("");
   const { pack, layout, state, click }: TrackerSession = session;
 

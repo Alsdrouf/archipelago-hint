@@ -55,7 +55,9 @@ you can move the cards, which is remembered in your browser only, and drag from 
 card's dot to another card to add a link for everyone. Dropping it on an empty spot
 opens a list of the hints that fit, and can ask the server for a new one, which is
 then linked by itself. Servers only answer for your own items and locations. Clicking a hint opens a small map of what it needs
-and unlocks, which can be edited the same way.
+and unlocks, which can be edited the same way. It includes everything that was
+found to get to it and everything it already unlocked, even items you received without a
+hint, unless you turn that off there. Only the links that players drew or that come from known rules are shown.
 
 Anyone can star a hint as a priority, which everyone using the app sees too.
 
@@ -65,7 +67,8 @@ opens its hint, or asks for one. It has the same search, plus `isHinted`, and it
 `status` is `left`, `blocked` or `done`. Servers don't share other players' checks.
 
 The items tab lists what you received, newest first or added up, and can be searched
-with `type`, `from`, `item` and `location`.
+with `type`, `from`, `item` and `location`. Clicking an item in the
+history opens the same small map as a hint, without a priority as it is already found.
 
 ### Tracker
 

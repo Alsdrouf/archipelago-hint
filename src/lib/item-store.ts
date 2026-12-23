@@ -1,7 +1,12 @@
 import type { Client, Item } from "archipelago.js";
 
 import { createClientStore, type ClientStore } from "@/lib/client-store";
-import { toHintPlayer, type HintPlayer } from "@/lib/hint-store";
+import {
+  toHintPlayer,
+  type HintId,
+  type HintPlayer,
+  type RoomHint,
+} from "@/lib/hint-store";
 import { itemKind, type ItemKind } from "@/lib/server-feed";
 
 export type ReceivedItem = {
@@ -13,7 +18,11 @@ export type ReceivedItem = {
   /** Who found it. Undefined when it came from the server itself. */
   sender: HintPlayer | undefined;
   location: string;
-  isRealLocation: boolean;
+  /**
+   * The same as the id of a hint for its location. Null when it wasn't in a
+   * location.
+   */
+  hintId: HintId | null;
 };
 
 /** Ids that the server uses in place of a location. */
@@ -40,10 +49,32 @@ function readItems(client: Client): readonly ReceivedItem[] {
             ? undefined
             : toHintPlayer(client, item.sender.slot),
         location: special ?? item.locationName,
-        isRealLocation: special === undefined,
+        hintId:
+          special === undefined && item.sender.slot !== 0
+            ? `${String(item.sender.slot)}:${String(item.locationId)}`
+            : null,
       };
     },
   );
+}
+
+/** A received item as a found hint, whether it was hinted or not. */
+export function toFoundHint(
+  { hintId, item, kind = "filler", sender, location }: ReceivedItem,
+  receiver: HintPlayer,
+): RoomHint | null {
+  if (hintId === null || !sender) return null;
+  return {
+    id: hintId,
+    item,
+    kind,
+    receiver,
+    finder: sender,
+    location,
+    entrance: "",
+    found: true,
+    wantedBy: [],
+  };
 }
 
 /** Every item that a connected client's own player received, oldest first. */

@@ -1,9 +1,17 @@
 "use client";
 
-import { Button, Checkbox, Group, Modal, Stack, Text } from "@mantine/core";
+import {
+  Button,
+  Checkbox,
+  Group,
+  Modal,
+  Stack,
+  Switch,
+  Text,
+} from "@mantine/core";
 import type { Client } from "archipelago.js";
 import dynamic from "next/dynamic";
-import { Fragment, type ChangeEvent, type ReactElement } from "react";
+import { Fragment, useMemo, type ChangeEvent, type ReactElement } from "react";
 
 import { ColoredPart } from "@/components/colored-part";
 import { HintStateBadge } from "@/components/hint-state-badge";
@@ -12,7 +20,12 @@ import { PartLoader } from "@/components/part-loader";
 import { isWantedBy } from "@/components/priority-button";
 import type { LinkedHint } from "@/lib/hint-links";
 import type { HintId, RoomHint } from "@/lib/hint-store";
-import type { LinkedHints } from "@/lib/use-linked-hints";
+import { usePastLinks } from "@/lib/saved-switch";
+import {
+  linkReceived,
+  type HintLinks,
+  type LinkedHints,
+} from "@/lib/use-linked-hints";
 
 const HintChain = dynamic(
   () => import("@/components/hint-chain").then(({ HintChain }) => HintChain),
@@ -21,6 +34,7 @@ const HintChain = dynamic(
 
 type HintNeedsModalProps = {
   client: Client;
+  /** The hint, or the item received from there without one. */
   hintId: HintId | null;
   room: LinkedHints;
   self: { slot: number };
@@ -37,7 +51,19 @@ export function HintNeedsModal({
   onPick,
   onClose,
 }: HintNeedsModalProps): ReactElement {
-  const { linked, needs, ruleNeeds }: LinkedHints = room;
+  const { isOn: withPast, setIsOn: setWithPast } = usePastLinks();
+  const { hints, linked: roomLinked, needs: roomNeeds }: LinkedHints = room;
+  const needsReceived: boolean =
+    hintId !== null &&
+    (withPast || !hints.some(({ id }: RoomHint): boolean => id === hintId));
+  const received: HintLinks | null = useMemo(
+    (): HintLinks | null =>
+      needsReceived
+        ? linkReceived(client, { hints, linked: roomLinked, needs: roomNeeds })
+        : null,
+    [client, needsReceived, hints, roomLinked, roomNeeds],
+  );
+  const { linked, needs, ruleNeeds }: HintLinks = received ?? room;
   const hint: LinkedHint | undefined = linked.find(
     ({ id }: LinkedHint): boolean => id === hintId,
   );
@@ -51,7 +77,7 @@ export function HintNeedsModal({
         stackId="hint-details"
         opened={hint !== undefined}
         onClose={onClose}
-        title="Hint details"
+        title="Details"
         size={900}
       >
         {hint && (
@@ -62,7 +88,18 @@ export function HintNeedsModal({
               </Text>
               <HintStateBadge state={hint.state} />
             </Group>
+            <Switch
+              size="xs"
+              label="Show what was already found and unlocked"
+              checked={withPast}
+              onChange={(event: ChangeEvent<HTMLInputElement>): void =>
+                setWithPast(event.currentTarget.checked)
+              }
+            />
             <HintChain
+              // Cards that were moved would be in the way of the new ones.
+              key={String(withPast)}
+              withPast={withPast}
               client={client}
               hint={hint}
               hints={linked}
@@ -78,20 +115,22 @@ export function HintNeedsModal({
               from a card&apos;s dot to another card or an empty spot, and drag
               cards to move them.
             </Text>
-            <Checkbox
-              label="Priority for me"
-              description={
-                hint.wantedBy.length > 0
-                  ? `Wanted by ${hint.wantedBy
-                      .map((player: { name: string }): string => player.name)
-                      .join(", ")}`
-                  : undefined
-              }
-              checked={isWantedBy(hint, self.slot)}
-              onChange={(event: ChangeEvent<HTMLInputElement>): void =>
-                room.setPriority(hint, event.currentTarget.checked)
-              }
-            />
+            {!hint.found && (
+              <Checkbox
+                label="Priority for me"
+                description={
+                  hint.wantedBy.length > 0
+                    ? `Wanted by ${hint.wantedBy
+                        .map((player: { name: string }): string => player.name)
+                        .join(", ")}`
+                    : undefined
+                }
+                checked={isWantedBy(hint, self.slot)}
+                onChange={(event: ChangeEvent<HTMLInputElement>): void =>
+                  room.setPriority(hint, event.currentTarget.checked)
+                }
+              />
+            )}
             {hint.missing.length > 0 && (
               <Text size="sm">
                 Blocked until you receive{" "}
@@ -120,8 +159,8 @@ export function HintNeedsModal({
               </Text>
             )}
             <Text size="xs" c="dimmed">
-              Everyone using this app in the room sees these links and
-              priorities.
+              Everyone using this app in the room sees these links
+              {!hint.found && " and priorities"}.
             </Text>
             <Button onClick={onClose}>Done</Button>
           </Stack>

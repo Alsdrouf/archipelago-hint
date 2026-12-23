@@ -353,13 +353,15 @@ export function HintFlow({
       />
       {currentId !== undefined && (
         <Group gap="xs">
-          <Button
-            size="compact-sm"
-            variant="default"
-            onClick={(): void => openMenu(false)}
-          >
-            Add what it needs
-          </Button>
+          {!byId.get(currentId)?.found && (
+            <Button
+              size="compact-sm"
+              variant="default"
+              onClick={(): void => openMenu(false)}
+            >
+              Add what it needs
+            </Button>
+          )}
           <Button
             size="compact-sm"
             variant="default"
@@ -450,8 +452,7 @@ export function HintFlow({
           preventScrolling={false}
           zoomOnScroll={false}
           onNodeClick={(_event: MouseEvent, node: HintNode): void => {
-            if (!node.data.hint.found && node.id !== currentId)
-              onOpen(node.data.hint);
+            if (node.id !== currentId) onOpen(node.data.hint);
           }}
         >
           <Background />

@@ -33,6 +33,8 @@ type HintChainProps = {
   needs: HintNeeds;
   ruleNeeds: HintNeeds;
   self: { slot: number };
+  /** Also shows what was found and unlocked before. */
+  withPast: boolean;
   onOpen: (hint: LinkedHint) => void;
   onLink: (from: HintId, to: HintId) => void;
   onUnlink: (from: HintId, to: HintId) => void;
@@ -43,6 +45,7 @@ export function HintChain({
   hint,
   hints,
   needs,
+  withPast,
   onLink,
   ...rest
 }: HintChainProps): ReactElement {
@@ -53,9 +56,11 @@ export function HintChain({
   const [moved, setMoved] = useState<MovedCards | null>(null);
   const [tidyCount, setTidyCount] = useState<number>(0);
   const chainIds: Set<HintId> = new Set<HintId>(
-    [hint, ...getNeeded(hint, hints), ...getUnlocked(hint, hints)].map(
-      ({ id }: LinkedHint): HintId => id,
-    ),
+    [
+      hint,
+      ...getNeeded(hint, hints, withPast),
+      ...getUnlocked(hint, hints, withPast),
+    ].map(({ id }: LinkedHint): HintId => id),
   );
   const candidates: LinkedHint[] = hints.filter(
     ({ id }: LinkedHint): boolean => chainIds.has(id) || addedIds.has(id),

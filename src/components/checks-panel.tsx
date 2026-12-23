@@ -132,10 +132,10 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
                 <ClickableRow
                   key={id}
                   onOpen={
-                    done
-                      ? undefined
-                      : hint
-                        ? (): void => setOpenedId(hint.id)
+                    hint
+                      ? (): void => setOpenedId(hint.id)
+                      : done
+                        ? undefined
                         : (): void => setAskedLocation(location)
                   }
                 >

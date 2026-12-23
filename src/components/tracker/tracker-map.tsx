@@ -40,7 +40,7 @@ import {
   type SectionView,
 } from "@/lib/poptracker/types";
 import type { ItemKind } from "@/lib/server-feed";
-import { useTrackerSettings } from "@/lib/tracker-settings";
+import { useDetailsOnHover } from "@/lib/saved-switch";
 
 const ITEM_KINDS: readonly ItemKind[] = [
   "progression",
@@ -245,9 +245,7 @@ function PinStar({ pin, map }: { pin: PinView; map: Size }): ReactElement | null
 
 /** Its details show while the mouse is on it, and stay open after a click. */
 function Pin({ pin, map }: { pin: PinView; map: Size }): ReactElement {
-  const detailsOnHover: boolean = useTrackerSettings(
-    (settings): boolean => settings.detailsOnHover,
-  );
+  const { isOn: detailsOnHover } = useDetailsOnHover();
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const [isKept, setIsKept] = useState<boolean>(false);
   const close = (): void => {

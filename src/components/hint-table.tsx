@@ -51,7 +51,7 @@ export function HintTable({
           {hints.map((hint: LinkedHint): ReactElement => (
             <ClickableRow
               key={hint.id}
-              onOpen={hint.found ? undefined : (): void => onEdit(hint)}
+              onOpen={(): void => onEdit(hint)}
             >
               <Table.Td>
                 {!hint.found && (

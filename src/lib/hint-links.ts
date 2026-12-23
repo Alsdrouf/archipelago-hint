@@ -75,13 +75,17 @@ export function linkHints(
   });
 }
 
-/** The unfound hints that wait for this one, directly or further on. */
+/**
+ * The unfound hints that wait for this one, directly or further on. With the past,
+ * also the found ones that waited for it.
+ */
 export function getUnlocked(
   hint: LinkedHint,
   hints: readonly LinkedHint[],
+  withPast: boolean = false,
 ): LinkedHint[] {
   const waiting: LinkedHint[] = hints.filter(
-    (other: LinkedHint): boolean => !other.found,
+    (other: LinkedHint): boolean => withPast || !other.found,
   );
   const ids: Set<HintId> = reachable(hint.id, (id: HintId): HintId[] =>
     waiting
@@ -94,19 +98,25 @@ export function getUnlocked(
   return waiting.filter(({ id }: LinkedHint): boolean => ids.has(id));
 }
 
-/** What this hint waits for, directly or further on, and its own found needs. */
+/**
+ * What this hint waits for, directly or further on, and its own found needs. With
+ * the past, also everything that was found to get there.
+ */
 export function getNeeded(
   hint: LinkedHint,
   hints: readonly LinkedHint[],
+  withPast: boolean = false,
 ): LinkedHint[] {
   const byId: Map<HintId, LinkedHint> = new Map<HintId, LinkedHint>(
     hints.map((other: LinkedHint): [HintId, LinkedHint] => [other.id, other]),
   );
   const ids: Set<HintId> = reachable(hint.id, (id: HintId): HintId[] => {
     const current: LinkedHint | undefined = byId.get(id);
-    if (!current || current.found) return [];
+    if (!current || (current.found && !withPast)) return [];
     return current.needs
-      .filter((need: RoomHint): boolean => id === hint.id || !need.found)
+      .filter(
+        (need: RoomHint): boolean => withPast || id === hint.id || !need.found,
+      )
       .map((need: RoomHint): HintId => need.id);
   });
   ids.delete(hint.id);

@@ -6,13 +6,15 @@ import { linkHints, type LinkedHint } from "@/lib/hint-links";
 import { getMissingItems, getRuleNeeds, mergeNeeds } from "@/lib/hint-rules";
 import {
   getHintStore,
+  toHintPlayer,
   type HintId,
   type HintNeeds,
+  type HintPlayer,
   type HintSnapshot,
   type HintStore,
   type RoomHint,
 } from "@/lib/hint-store";
-import { getItemStore, type ReceivedItem } from "@/lib/item-store";
+import { getItemStore, toFoundHint, type ReceivedItem } from "@/lib/item-store";
 
 export type LinkedHints = {
   status: HintSnapshot["status"];
@@ -82,4 +84,39 @@ export function useLinkedHints(client: Client): LinkedHints {
     setPriority: (hint: RoomHint, wanted: boolean): void =>
       store.setPriority(hint.id, wanted),
   };
+}
+
+export type HintLinks = Pick<LinkedHints, "linked" | "needs" | "ruleNeeds">;
+
+/**
+ * The room's links together with every item the player received, hinted or not, as
+ * those can be what unlocked something.
+ */
+export function linkReceived(
+  client: Client,
+  room: Pick<LinkedHints, "hints" | "linked" | "needs">,
+): HintLinks {
+  const receiver: HintPlayer = toHintPlayer(client, client.players.self.slot);
+  const byId: Map<HintId, RoomHint> = new Map<HintId, RoomHint>(
+    getItemStore(client)
+      .getSnapshot()
+      .map((item: ReceivedItem): RoomHint | null => toFoundHint(item, receiver))
+      .filter((hint: RoomHint | null): hint is RoomHint => hint !== null)
+      .map((hint: RoomHint): [HintId, RoomHint] => [hint.id, hint]),
+  );
+  // Hints know more, such as the entrance.
+  for (const hint of room.hints) byId.set(hint.id, hint);
+  const hints: RoomHint[] = [...byId.values()];
+  const ruleNeeds: HintNeeds = getRuleNeeds(hints);
+  const needs: HintNeeds = mergeNeeds(ruleNeeds, room.needs);
+  const missing: Map<HintId, readonly string[]> = new Map<
+    HintId,
+    readonly string[]
+  >(
+    room.linked.map((hint: LinkedHint): [HintId, readonly string[]] => [
+      hint.id,
+      hint.missing,
+    ]),
+  );
+  return { linked: linkHints(hints, needs, missing), needs, ruleNeeds };
 }

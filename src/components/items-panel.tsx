@@ -2,9 +2,16 @@
 
 import { Group, SegmentedControl, Stack, Table, Text } from "@mantine/core";
 import type { Client, Player } from "archipelago.js";
-import { useMemo, useSyncExternalStore, type ReactElement } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+} from "react";
 
+import { ClickableRow } from "@/components/clickable-row";
 import { ColoredPart } from "@/components/colored-part";
+import { HintNeedsModal } from "@/components/hint-needs-modal";
 import { PagedTable } from "@/components/paged-table";
 import { QuerySearch, type QueryExample } from "@/components/query-search";
 import { useAddressState } from "@/lib/address";
@@ -15,9 +22,10 @@ import {
   type QueryContext,
   type QuerySelf,
 } from "@/lib/hint-query";
-import type { HintPlayer } from "@/lib/hint-store";
+import { type HintId, type HintPlayer } from "@/lib/hint-store";
 import { getItemStore, type ReceivedItem } from "@/lib/item-store";
 import { playerPart, type ItemKind } from "@/lib/server-feed";
+import { useLinkedHints, type LinkedHints } from "@/lib/use-linked-hints";
 import { useQuery, type Query } from "@/lib/use-query";
 
 type View = "history" | "totals";
@@ -81,6 +89,8 @@ export function ItemsPanel({ client }: { client: Client }): ReactElement {
     "history",
     "totals",
   ]);
+  const [openedId, setOpenedId] = useState<HintId | null>(null);
+  const hints: LinkedHints = useLinkedHints(client);
   const self: Player = client.players.self;
   const { slot, name, alias }: QuerySelf = self;
 
@@ -127,95 +137,111 @@ export function ItemsPanel({ client }: { client: Client }): ReactElement {
     );
 
   return (
-    <Stack>
-      <Group justify="space-between">
-        <Text size="sm" c="dimmed">
-          {items.length} received
-          {shown.length !== items.length && `, ${String(shown.length)} shown`}
-        </Text>
-        <SegmentedControl<View>
-          aria-label="Item view"
-          size="xs"
-          data={VIEWS}
-          value={view}
-          onChange={setView}
+    <>
+      <Stack>
+        <Group justify="space-between">
+          <Text size="sm" c="dimmed">
+            {items.length} received
+            {shown.length !== items.length && `, ${String(shown.length)} shown`}
+          </Text>
+          <SegmentedControl<View>
+            aria-label="Item view"
+            size="xs"
+            data={VIEWS}
+            value={view}
+            onChange={setView}
+          />
+        </Group>
+        <QuerySearch
+          kind="items"
+          query={query}
+          context={context}
+          placeholder="Type a name, or a filter such as type: progression"
+          examples={EXAMPLES}
         />
-      </Group>
-      <QuerySearch
-        kind="items"
-        query={query}
-        context={context}
-        placeholder="Type a name, or a filter such as type: progression"
-        examples={EXAMPLES}
-      />
-      {shown.length === 0 ? (
-        <Text size="sm" c="dimmed" py="xl" ta="center">
-          {items.length === 0
-            ? "No items received yet."
-            : "No items match this search."}
-        </Text>
-      ) : view === "history" ? (
-        <PagedTable<ReceivedItem>
-          key={`history ${query.appliedText}`}
-          columns={["#", "Item", "Type", "From", "Location"]}
-          rows={shown}
-          renderRow={(received: ReceivedItem): ReactElement => {
-            const { number, item, kind, sender, location }: ReceivedItem =
-              received;
-            return (
-              <Table.Tr key={number}>
-                <Table.Td c="dimmed">{number}</Table.Td>
+        {shown.length === 0 ? (
+          <Text size="sm" c="dimmed" py="xl" ta="center">
+            {items.length === 0
+              ? "No items received yet."
+              : "No items match this search."}
+          </Text>
+        ) : view === "history" ? (
+          <PagedTable<ReceivedItem>
+            key={`history ${query.appliedText}`}
+            columns={["#", "Item", "Type", "From", "Location"]}
+            rows={shown}
+            renderRow={(received: ReceivedItem): ReactElement => {
+              const { number, item, kind, sender, location, hintId } = received;
+              return (
+                <ClickableRow
+                  key={number}
+                  onOpen={
+                    hintId === null
+                      ? undefined
+                      : (): void => setOpenedId(hintId)
+                  }
+                >
+                  <Table.Td c="dimmed">{number}</Table.Td>
+                  <Table.Td>
+                    <ColoredPart kind={kind ?? "text"} text={item} />
+                  </Table.Td>
+                  <Table.Td>{kind && KIND_LABELS[kind]}</Table.Td>
+                  <Table.Td>{senderName(sender)}</Table.Td>
+                  <Table.Td>
+                    {hintId !== null ? (
+                      <ColoredPart kind="location" text={location} />
+                    ) : (
+                      <Text span inherit c="dimmed">
+                        {location}
+                      </Text>
+                    )}
+                  </Table.Td>
+                </ClickableRow>
+              );
+            }}
+          />
+        ) : (
+          <PagedTable<ItemTotal>
+            key={`totals ${query.appliedText}`}
+            columns={["Item", "Count", "Type", "From"]}
+            rows={totals}
+            renderRow={({
+              item,
+              kind,
+              count,
+              senders,
+            }: ItemTotal): ReactElement => (
+              <Table.Tr key={item}>
                 <Table.Td>
                   <ColoredPart kind={kind ?? "text"} text={item} />
                 </Table.Td>
+                <Table.Td>{count}</Table.Td>
                 <Table.Td>{kind && KIND_LABELS[kind]}</Table.Td>
-                <Table.Td>{senderName(sender)}</Table.Td>
                 <Table.Td>
-                  {received.isRealLocation ? (
-                    <ColoredPart kind="location" text={location} />
-                  ) : (
-                    <Text span inherit c="dimmed">
-                      {location}
-                    </Text>
-                  )}
+                  <Group gap="xs">
+                    {[...senders].map(
+                      ([senderSlot, sender]: [
+                        number,
+                        HintPlayer | undefined,
+                      ]): ReactElement => (
+                        <span key={senderSlot}>{senderName(sender)}</span>
+                      ),
+                    )}
+                  </Group>
                 </Table.Td>
               </Table.Tr>
-            );
-          }}
-        />
-      ) : (
-        <PagedTable<ItemTotal>
-          key={`totals ${query.appliedText}`}
-          columns={["Item", "Count", "Type", "From"]}
-          rows={totals}
-          renderRow={({
-            item,
-            kind,
-            count,
-            senders,
-          }: ItemTotal): ReactElement => (
-            <Table.Tr key={item}>
-              <Table.Td>
-                <ColoredPart kind={kind ?? "text"} text={item} />
-              </Table.Td>
-              <Table.Td>{count}</Table.Td>
-              <Table.Td>{kind && KIND_LABELS[kind]}</Table.Td>
-              <Table.Td>
-                <Group gap="xs">
-                  {[...senders].map(
-                    ([senderSlot, sender]: [
-                      number,
-                      HintPlayer | undefined,
-                    ]): ReactElement => (
-                      <span key={senderSlot}>{senderName(sender)}</span>
-                    ),
-                  )}
-                </Group>
-              </Table.Td>
-            </Table.Tr>
-          )}
-        />
-      )}
-    </Stack>
+            )}
+          />
+        )}
+      </Stack>
+      <HintNeedsModal
+        client={client}
+        hintId={openedId}
+        room={hints}
+        self={self}
+        onPick={setOpenedId}
+        onClose={(): void => setOpenedId(null)}
+      />
+    </>
   );
 }
