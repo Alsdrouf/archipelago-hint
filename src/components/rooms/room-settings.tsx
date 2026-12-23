@@ -18,7 +18,6 @@ import {
   NumberInput,
   Select,
   Stack,
-  Switch,
   Text,
   TextInput,
   type ComboboxItem,
@@ -30,7 +29,6 @@ import { callApi, errorMessage } from "@/lib/api";
 
 type Values = RoomSettings & {
   name: string;
-  isPublic: boolean;
   gamesPerPlayer: number;
 };
 
@@ -73,7 +71,6 @@ export function RoomSettingsForm({
     initialValues: {
       ...management.settings,
       name: room.name,
-      isPublic: management.isPublic,
       gamesPerPlayer: room.lobby?.gamesPerPlayer ?? 1,
     },
     validate: {
@@ -88,10 +85,9 @@ export function RoomSettingsForm({
   );
 
   async function save(values: Values): Promise<void> {
-    const { name, isPublic, gamesPerPlayer, ...settings }: Values = values;
+    const { name, gamesPerPlayer, ...settings }: Values = values;
     const change: RoomChange = {
       name,
-      isPublic,
       gamesPerPlayer,
       // The room only has to restart for these.
       ...(settingsChanged && { settings }),
@@ -119,11 +115,6 @@ export function RoomSettingsForm({
           {...form.getInputProps("name")}
           label="Room name"
           maxLength={ROOM_NAME_MAX}
-        />
-        <Switch
-          {...form.getInputProps("isPublic", { type: "checkbox" })}
-          label="List this room for everyone"
-          description="Otherwise only people with the link can find it."
         />
         {room.lobby !== null && (
           <NumberInput

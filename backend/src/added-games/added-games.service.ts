@@ -3,6 +3,8 @@ import type { Readable } from "node:stream";
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -10,18 +12,22 @@ import {
 import type { Kysely, Selectable } from "kysely";
 
 import { AuditService } from "../audit/audit.service.js";
-import {
-  PENDING_APWORLDS_MAX,
-  type Account,
-  type Apworld,
-  type ApworldDecision,
-} from "../contract.js";
+import type { Viewer } from "../auth/viewer.js";
+import type { Apworld, ApworldDecision, ApworldReport } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
 import type { ApworldInfo, Catalog, CatalogGame } from "../runner/protocol.js";
 import { RunnerClient } from "../rooms/runner-client.js";
+import { AddressLimit } from "../shared/address-limit.js";
 import { newId } from "../shared/id.js";
 
 type ApworldRow = Selectable<Database["apworld"]>;
+
+/** How many of one player can wait, and of everyone, as each takes space. */
+const PLAYER_WAITING_MAX = 3;
+const WAITING_MAX = 20;
+/** How many files can come from one address in this time. */
+const MAX_UPLOADS = 10;
+const UPLOADS_MS: number = 60 * 60 * 1000;
 
 const toFileName = (module: string): string => `${module}.apworld`;
 
@@ -44,83 +50,127 @@ function describeProblem(
     : broken.problem;
 }
 
-/** The .apworld files that people send, and that admins approve. */
+/** The .apworld files that people send, and that the admin approves. */
 @Injectable()
 export class AddedGamesService {
+  private readonly uploads: AddressLimit = new AddressLimit(
+    MAX_UPLOADS,
+    UPLOADS_MS,
+  );
+  /** Of players, by who sends them. They aren't in the database yet. */
+  private readonly sending: Set<string> = new Set<string>();
+
   constructor(
     @Inject(DATABASE) private readonly database: Kysely<Database>,
     @Inject(RunnerClient) private readonly runner: RunnerClient,
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
-  /** Admins see all of them, others their own and the approved ones. */
-  async list(account: Account): Promise<Apworld[]> {
+  /** The admin sees all of them, players their own and the approved ones. */
+  async list({ isAdmin, playerId }: Viewer): Promise<Apworld[]> {
     const [rows, catalog] = await Promise.all([
       this.database
         .selectFrom("apworld")
-        .leftJoin("user", "user.id", "apworld.userId")
-        .selectAll("apworld")
-        .select("user.displayUsername as uploader")
-        .$if(account.role !== "admin", (query) =>
+        .selectAll()
+        .$if(!isAdmin, (query) =>
           query.where((expression) =>
             expression.or([
-              expression("apworld.state", "=", "approved"),
-              expression("apworld.userId", "=", account.id),
+              expression("state", "=", "approved"),
+              expression("playerId", "=", playerId),
             ]),
           ),
         )
-        .orderBy("apworld.createdAt", "desc")
+        .orderBy("createdAt", "desc")
         .execute(),
       this.runner.games(),
     ]);
     return rows.map((row): Apworld => ({
       id: row.id,
+      state: row.state,
+      note: row.note,
+      isOwn: isAdmin ? row.playerId === null : row.playerId === playerId,
       fileName: toFileName(row.module),
       game: row.game,
       version: row.version,
       requirements: row.requirements,
       size: row.size,
-      state: row.state,
-      note: row.note,
-      uploader: row.uploader,
-      isOwn: row.userId === account.id,
       createdAt: row.createdAt.toISOString(),
       problem: describeProblem(row, catalog),
     }));
   }
 
-  async add(account: Account, file: Readable): Promise<void> {
-    if (account.role !== "admin") {
-      const { count } = await this.database
-        .selectFrom("apworld")
-        .select(({ fn }) => fn.countAll<string>().as("count"))
-        .where("userId", "=", account.id)
-        .where("state", "=", "pending")
-        .executeTakeFirstOrThrow();
-      if (Number(count) >= PENDING_APWORLDS_MAX) {
+  /** How many wait for the admin, of one player or of everyone. */
+  async countWaiting(playerId?: string): Promise<number> {
+    const { count } = await this.database
+      .selectFrom("apworld")
+      .select(({ fn }) => fn.countAll<string>().as("count"))
+      .where("state", "=", "pending")
+      .$if(playerId !== undefined, (query) =>
+        query.where("playerId", "=", playerId ?? null),
+      )
+      .executeTakeFirstOrThrow();
+    return Number(count);
+  }
+
+  /** Only reads the file. Nothing in it runs before the admin approves it. */
+  async add(
+    { address }: Viewer,
+    playerId: string | null,
+    file: Readable,
+  ): Promise<string> {
+    if (playerId === null) return this.receive(null, file);
+    if (this.uploads.isReached(address)) {
+      throw new HttpException(
+        "Too many files came from here. Try again in an hour.",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (this.sending.has(playerId)) {
+      throw new ConflictException("Your last file is still being checked.");
+    }
+    this.uploads.count(address);
+    this.sending.add(playerId);
+    try {
+      if ((await this.countWaiting(playerId)) >= PLAYER_WAITING_MAX) {
         throw new ConflictException(
-          `You already have ${count} files waiting for an admin.`,
+          `You already have ${String(PLAYER_WAITING_MAX)} files waiting for the admin.`,
         );
       }
+      if ((await this.countWaiting()) + this.sending.size > WAITING_MAX) {
+        throw new ConflictException(
+          "Too many files are waiting for the admin. Try again later.",
+        );
+      }
+      return await this.receive(playerId, file);
+    } finally {
+      this.sending.delete(playerId);
     }
+  }
+
+  private async receive(
+    playerId: string | null,
+    file: Readable,
+  ): Promise<string> {
     const id: string = newId();
-    const { requirements, ...info }: ApworldInfo =
+    const { requirements, report, ...info }: ApworldInfo =
       await this.runner.uploadApworld(id, file);
     await this.database
       .insertInto("apworld")
       .values({
         ...info,
         id,
-        userId: account.id,
+        playerId,
         requirements: JSON.stringify(requirements),
+        report: JSON.stringify(report),
       })
       .execute();
     await this.audit.record(
-      account,
+      playerId === null ? "admin" : "player",
       "apworld.add",
       toFileName(info.module),
       info.version && `Version ${info.version}`,
     );
+    return id;
   }
 
   private async find(id: string): Promise<ApworldRow> {
@@ -133,102 +183,102 @@ export class AddedGamesService {
     return row;
   }
 
+  async report(id: string): Promise<ApworldReport> {
+    const { report }: ApworldRow = await this.find(id);
+    if (!report)
+      throw new NotFoundException("There is no report of this file.");
+    return report;
+  }
+
   /** Players need the approved ones for their own Archipelago. */
   async open(
-    account: Account,
+    { isAdmin }: Viewer,
     id: string,
   ): Promise<{ name: string; file: Response }> {
-    const { module, state, userId }: ApworldRow = await this.find(id);
-    if (state === "rejected") {
+    const { module, state }: ApworldRow = await this.find(id);
+    if (state === "refused") {
       throw new NotFoundException("This file no longer exists.");
     }
-    if (
-      state === "pending" &&
-      account.role !== "admin" &&
-      userId !== account.id
-    ) {
+    if (state === "pending" && !isAdmin) {
       throw new ForbiddenException("This file wasn't approved yet.");
     }
     return {
       name: toFileName(module),
-      file: await this.runner.apworldFile(
-        id,
-        state === "approved" ? module : null,
-      ),
+      file: await (state === "pending"
+        ? this.runner.uploadedApworld(id)
+        : this.runner.apworldFile(module)),
     };
   }
 
+  /** Approving fails when the file doesn't work. Then it goes on waiting. */
   async decide(
-    account: Account,
     id: string,
     { isApproved, note }: ApworldDecision,
   ): Promise<void> {
-    const row: ApworldRow = await this.find(id);
-    if (row.state !== "pending") {
-      throw new ConflictException("Someone already decided about this file.");
+    const { state, module, version }: ApworldRow = await this.find(id);
+    if (state !== "pending") {
+      throw new ConflictException("You already decided about this file.");
     }
     if (!isApproved) {
-      await this.setState(row, { state: "rejected", note: note ?? null });
+      await this.database
+        .updateTable("apworld")
+        .set({ state: "refused", note: note || null })
+        .where("id", "=", id)
+        .execute();
       await this.runner.removeUpload(id);
       await this.audit.record(
-        account,
-        "apworld.reject",
-        toFileName(row.module),
+        "admin",
+        "apworld.refuse",
+        toFileName(module),
         note || null,
       );
       return;
     }
-    const games: CatalogGame[] = await this.runner.approveApworld(
-      id,
-      row.module,
-    );
-    await this.setState(row, {
-      state: "approved",
-      note: null,
-      // What it really is, rather than what it said.
-      game: games.map(({ name }: CatalogGame): string => name).join(", "),
-      version: games[0]?.version ?? row.version,
+    const games: CatalogGame[] = await this.runner.approveApworld(id, module);
+    await this.database.transaction().execute(async (transaction) => {
+      // It took the place of an older version.
+      await transaction
+        .deleteFrom("apworld")
+        .where("module", "=", module)
+        .where("state", "=", "approved")
+        .execute();
+      await transaction
+        .updateTable("apworld")
+        .set({
+          state: "approved",
+          // What it really is, rather than what it said.
+          game: games.map(({ name }: CatalogGame): string => name).join(", "),
+          version: games[0]?.version ?? version,
+        })
+        .where("id", "=", id)
+        .execute();
     });
-    // It took the place of an older version.
-    await this.database
-      .deleteFrom("apworld")
-      .where("module", "=", row.module)
-      .where("state", "=", "approved")
-      .where("id", "!=", id)
-      .execute();
     await this.audit.record(
-      account,
+      "admin",
       "apworld.approve",
-      toFileName(row.module),
-      row.version && `Version ${row.version}`,
+      toFileName(module),
+      version && `Version ${version}`,
     );
   }
 
-  private async setState(
-    { id }: ApworldRow,
-    values: Partial<Pick<ApworldRow, "state" | "note" | "game" | "version">>,
-  ): Promise<void> {
-    await this.database
-      .updateTable("apworld")
-      .set(values)
-      .where("id", "=", id)
-      .execute();
-  }
-
-  async remove(account: Account, id: string): Promise<void> {
-    const { userId, module, state }: ApworldRow = await this.find(id);
-    const isAdmin: boolean = account.role === "admin";
-    if (!isAdmin && userId !== account.id) {
-      throw new ForbiddenException("This is someone else's file.");
+  /** Players can take back their own, until one is approved. */
+  async remove({ isAdmin, playerId }: Viewer, id: string): Promise<void> {
+    const row: ApworldRow = await this.find(id);
+    if (!isAdmin && (playerId === null || row.playerId !== playerId)) {
+      throw new ForbiddenException("Someone else sent this file.");
     }
-    if (!isAdmin && state === "approved") {
+    if (!isAdmin && row.state === "approved") {
       throw new ForbiddenException(
-        "Only admins can remove it now, as rooms may use it.",
+        "Only the admin can remove it now, as games may use it.",
       );
     }
-    if (state === "approved") await this.runner.removeApworld(module);
+    if (row.state === "approved") await this.runner.removeApworld(row.module);
     else await this.runner.removeUpload(id);
     await this.database.deleteFrom("apworld").where("id", "=", id).execute();
-    await this.audit.record(account, "apworld.remove", toFileName(module));
+    await this.audit.record(
+      isAdmin ? "admin" : "player",
+      "apworld.remove",
+      toFileName(row.module),
+    );
   }
 }

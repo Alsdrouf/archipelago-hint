@@ -78,7 +78,7 @@ await describe("gateway", () => {
       room.listen(0, "127.0.0.1", resolve);
     });
     port = await freePort();
-    await gateway.listen(port, port);
+    await gateway.listen(port);
   });
   after((): void => {
     gateway.close();
@@ -114,6 +114,6 @@ await describe("gateway", () => {
     assert.equal(await talk(port, [HANDSHAKE], "ready"), "ready");
     slow.close();
     await new Promise<void>((done): void => void setTimeout(done, 50));
-    assert.deepEqual(gateway.activePorts(), []);
+    assert.equal(gateway.isActive(), false);
   });
 });

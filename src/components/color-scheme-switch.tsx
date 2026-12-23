@@ -12,7 +12,7 @@ import { flushSync } from "react-dom";
 import classes from "./color-scheme-switch.module.css";
 
 /** One drawing for both, so that the sun can turn into the moon. */
-function SunMoonIcon({ isDark }: { isDark: boolean }): ReactElement {
+function SunMoonIcon(): ReactElement {
   const maskId: string = useId();
   return (
     <svg
@@ -20,7 +20,6 @@ function SunMoonIcon({ isDark }: { isDark: boolean }): ReactElement {
       width={14}
       height={14}
       className={classes.icon}
-      data-dark={isDark || undefined}
       aria-hidden
     >
       <mask id={maskId}>
@@ -47,17 +46,20 @@ function SunMoonIcon({ isDark }: { isDark: boolean }): ReactElement {
   );
 }
 
-/** Follows the system until it is used, and is then remembered. */
-export function ColorSchemeSwitch(): ReactElement | null {
+/**
+ * Follows the system until it is used, and is then remembered. The server doesn't know
+ * the mode, so the styles take it from the page, where a script sets it before anything
+ * is drawn. That way the switch is there from the start, and right.
+ */
+export function ColorSchemeSwitch(): ReactElement {
   // Mantine otherwise turns every animation off while the mode changes.
   const { setColorScheme } = useMantineColorScheme({ keepTransitions: true });
-  const isDark: boolean = useComputedColorScheme("light") === "dark";
   const mounted: boolean = useMounted();
+  const colorScheme: "light" | "dark" = useComputedColorScheme("light");
+  // A saved mode is known before React compares the page with the server's, which has
+  // to match. Nobody sees the difference, as the styles don't depend on this.
+  const isDark: boolean = mounted && colorScheme === "dark";
   const reduceMotion: boolean = useReducedMotion();
-
-  // The server doesn't know the mode. Waiting for it also avoids an animation
-  // when the page opens.
-  if (!mounted) return null;
 
   function change(next: "light" | "dark"): void {
     if (reduceMotion || !("startViewTransition" in document)) {
@@ -80,13 +82,10 @@ export function ColorSchemeSwitch(): ReactElement | null {
       onChange={(event: ChangeEvent<HTMLInputElement>): void =>
         change(event.currentTarget.checked ? "dark" : "light")
       }
-      thumbIcon={<SunMoonIcon isDark={isDark} />}
+      thumbIcon={<SunMoonIcon />}
       withThumbIndicator={false}
       style={{ viewTransitionName: "color-scheme-switch" }}
-      styles={{
-        track: { cursor: "pointer", transitionDuration: "300ms" },
-        thumb: { transitionDuration: "300ms" },
-      }}
+      classNames={{ track: classes.track, thumb: classes.thumb }}
     />
   );
 }

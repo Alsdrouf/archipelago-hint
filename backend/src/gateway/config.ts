@@ -1,17 +1,11 @@
 import * as z from "zod";
 
-import {
-  optional,
-  portRange,
-  readSettings,
-  secret,
-  type PortRange,
-} from "../shared/settings.js";
+import { optional, port, readSettings, secret } from "../shared/settings.js";
 
 export type GatewayConfig = {
   apiUrl: string;
   secret: string;
-  ports: PortRange;
+  port: number;
   /** Files with a certificate and its key, to also take encrypted connections. */
   certificate: { certFile: string; keyFile: string } | null;
 };
@@ -19,7 +13,7 @@ export type GatewayConfig = {
 const schema = z.object({
   API_URL: z.url(),
   INTERNAL_SECRET: secret,
-  ROOM_PORTS: portRange,
+  ROOM_PORT: port,
   ROOM_CERT: optional(z.string()),
   ROOM_CERT_KEY: optional(z.string()),
 });
@@ -29,7 +23,7 @@ export function readGatewayConfig(env: NodeJS.ProcessEnv): GatewayConfig {
   return {
     apiUrl: values.API_URL,
     secret: values.INTERNAL_SECRET,
-    ports: values.ROOM_PORTS,
+    port: values.ROOM_PORT,
     certificate:
       values.ROOM_CERT !== undefined
         ? {

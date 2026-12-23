@@ -83,8 +83,8 @@ export class RunnerClient {
     return (await (await this.send(method, path, options)).json()) as T;
   }
 
-  list(withMemory: boolean): Promise<RoomContainer[]> {
-    return this.ask("GET", `/rooms?memory=${String(withMemory)}`);
+  list(): Promise<RoomContainer[]> {
+    return this.ask("GET", "/rooms");
   }
 
   create(id: string, address: string, game: Readable): Promise<GameInfo> {
@@ -115,6 +115,10 @@ export class RunnerClient {
     return this.ask("PUT", `/uploads/${id}`, { file });
   }
 
+  uploadedApworld(id: string): Promise<Response> {
+    return this.send("GET", `/uploads/${id}`);
+  }
+
   async removeUpload(id: string): Promise<void> {
     await this.send("DELETE", `/uploads/${id}`);
   }
@@ -123,12 +127,8 @@ export class RunnerClient {
     return this.ask("PUT", `/worlds/${module}?upload=${id}`);
   }
 
-  /** One that waits has the path of its upload. */
-  apworldFile(id: string, module: string | null): Promise<Response> {
-    return this.send(
-      "GET",
-      module === null ? `/uploads/${id}` : `/worlds/${module}`,
-    );
+  apworldFile(module: string): Promise<Response> {
+    return this.send("GET", `/worlds/${module}`);
   }
 
   async removeApworld(module: string): Promise<void> {

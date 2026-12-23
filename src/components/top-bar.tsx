@@ -1,8 +1,8 @@
 import { Group } from "@mantine/core";
 import { Suspense, type ReactElement } from "react";
 
-import { AccountMenu } from "@/components/account-menu";
 import { ColorSchemeSwitch } from "@/components/color-scheme-switch";
+import { SiteMenu } from "@/components/site-menu";
 
 /** The corner of every page. */
 export function TopBar(): ReactElement {
@@ -15,7 +15,7 @@ export function TopBar(): ReactElement {
     >
       {/* It depends on the address, which pages for any room don't know yet. */}
       <Suspense fallback={null}>
-        <AccountMenu />
+        <SiteMenu />
       </Suspense>
       <ColorSchemeSwitch />
     </Group>

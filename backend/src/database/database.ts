@@ -7,9 +7,10 @@ import {
 import { Pool } from "pg";
 
 import type {
+  ApworldReport,
   ApworldState,
   AuditAction,
-  Role,
+  AuditActor,
   RoomSettings,
 } from "../contract.js";
 import type { GameInfo } from "../runner/protocol.js";
@@ -18,27 +19,12 @@ import type { GameInfo } from "../runner/protocol.js";
 type UserTable = {
   id: string;
   name: string;
-  /** A made-up one, see placeholderEmail. */
+  /** A made-up one, as Better Auth needs one. */
   email: string;
   /** Lower case, for signing in. */
   username: string;
-  /** As it was typed when signing up. */
   displayUsername: string;
-  role: Role;
-  banned: boolean | null;
   twoFactorEnabled: boolean | null;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-/** Of Better Auth: a password, or an account of another website. */
-type AccountTable = {
-  id: string;
-  /** Who it is there. For a password, the same as userId. */
-  accountId: string;
-  providerId: string;
-  userId: string;
-  password: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -51,25 +37,20 @@ type PasskeyTable = {
   createdAt: Date | null;
 };
 
-/** Of Better Auth: the secrets behind the codes. */
-type TwoFactorTable = { userId: string };
-
 type RoomTable = {
   id: string;
   name: string;
-  port: number;
-  /** Null when the account was deleted. */
-  ownerId: string | null;
-  /** False when a moderator stopped it, so that nobody else can wake it. */
+  /** False when the admin stopped it, so that nobody else can wake it. */
   enabled: boolean;
-  isPublic: Generated<boolean>;
+  /** The one that people can play. The others are kept for later. */
+  isCurrent: Generated<boolean>;
   /** The game is empty until the last one. */
   stage: Generated<"lobby" | "generating" | "game">;
   gamesPerPlayer: Generated<number>;
   /** Null when nobody tried to make the game yet. */
   generation: JSONColumnType<{
     /** Whose games they are, in order. */
-    userIds: string[];
+    playerIds: string[];
     /** Why it failed, and what Archipelago printed. */
     problem: string | null;
     log: string | null;
@@ -80,36 +61,38 @@ type RoomTable = {
   lastActiveAt: Generated<Date>;
 };
 
-/** Whom an admin allows to manage a room, besides its owner. */
-type RoomModeratorTable = { roomId: string; userId: string };
-
-/** Which account plays which slot. */
-type RoomPlayerTable = { roomId: string; slot: number; userId: string };
+/**
+ * Which browser plays which slot. A browser is known by a hash of its cookie,
+ * so that the database doesn't say how to act as one.
+ */
+type RoomPlayerTable = { roomId: string; slot: number; playerId: string };
 
 /** The settings of one game that a player added in a lobby. */
 type RoomEntryTable = {
   id: Generated<number>;
   roomId: string;
-  userId: string;
+  playerId: string;
   name: string;
   game: string;
   yaml: string;
   isReady: Generated<boolean>;
 };
 
-/** An .apworld file that someone sent. The runner has the file. */
+/** An .apworld file. The runner has the file itself. */
 type ApworldTable = {
   id: string;
-  /** Null when the account was deleted. */
-  userId: string | null;
+  /** The browser that sent it. Null for the admin. */
+  playerId: string | null;
+  state: Generated<ApworldState>;
+  note: string | null;
+  /** Null for those from before there were reports. */
+  report: JSONColumnType<ApworldReport | null>;
   /** The name of its Python module, and so of the file. */
   module: string;
   game: string | null;
   version: string | null;
   requirements: JSONColumnType<string[]>;
   size: number;
-  state: Generated<ApworldState>;
-  note: string | null;
   createdAt: Generated<Date>;
 };
 
@@ -117,7 +100,7 @@ type ApworldTable = {
 type AuditTable = {
   id: Generated<number>;
   createdAt: Generated<Date>;
-  actor: string;
+  actor: AuditActor;
   action: AuditAction;
   target: string;
   detail: string | null;
@@ -125,11 +108,8 @@ type AuditTable = {
 
 export type Database = {
   user: UserTable;
-  account: AccountTable;
   passkey: PasskeyTable;
-  twoFactor: TwoFactorTable;
   room: RoomTable;
-  roomModerator: RoomModeratorTable;
   roomPlayer: RoomPlayerTable;
   roomEntry: RoomEntryTable;
   apworld: ApworldTable;

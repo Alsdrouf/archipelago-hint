@@ -20,8 +20,6 @@ import { RoomsController } from "./rooms/rooms.controller.js";
 import { RoomsService } from "./rooms/rooms.service.js";
 import { RunnerClient } from "./rooms/runner-client.js";
 import { INTERNAL_SECRET } from "./shared/internal.guard.js";
-import { UsersController } from "./users/users.controller.js";
-import { UsersService } from "./users/users.service.js";
 
 @Module({})
 export class AppModule {
@@ -40,7 +38,6 @@ export class AppModule {
         HealthController,
         LobbyController,
         RoomsController,
-        UsersController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -54,7 +51,6 @@ export class AppModule {
         RoomsService,
         RunnerClient,
         SignInMethodsService,
-        UsersService,
       ],
     };
   }

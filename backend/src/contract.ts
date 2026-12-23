@@ -3,42 +3,25 @@
  * straight from here, so this file must not import anything.
  */
 
-export const ROLES = ["user", "moderator", "admin"] as const;
-export type Role = (typeof ROLES)[number];
-
 export const APP_NAME = "Archipelago Hint";
 
-export const USERNAME_MIN = 3;
-export const USERNAME_MAX = 30;
-export const USERNAME_PATTERN: RegExp = /^[\w.-]+$/;
 export const PASSWORD_MIN = 10;
 export const PASSWORD_MAX = 128;
 
-/** Other websites that people can sign in with. */
-export const SIGN_IN_PROVIDERS = ["google", "discord"] as const;
-export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
 export const PASSKEY_NAME_MAX = 60;
 
-export type Account = {
-  id: string;
-  username: string;
-  role: Role;
-};
-
-/** Where the rooms of this website are, for game clients. */
-export type RoomAddresses = {
-  domain: string;
-  firstPort: number;
-  lastPort: number;
-};
+/** Where the room is, for game clients. */
+export type RoomAddress = { domain: string; port: number };
 
 /** GET /api/account */
 export type AccountResponse = {
-  /** Null when nobody is signed in. */
-  account: Account | null;
-  rooms: RoomAddresses;
-  /** What this website offers, besides a password. */
-  signIn: { providers: SignInProvider[]; hasPasskeys: boolean };
+  /** Whether this browser is signed in. There is only one account. */
+  isAdmin: boolean;
+  room: RoomAddress;
+  /** Whether the admin can sign in with a passkey here. */
+  hasPasskeys: boolean;
+  /** Game files that wait for the admin. Only the admin sees how many. */
+  waitingGames: number;
 };
 
 export type Passkey = {
@@ -50,21 +33,16 @@ export type Passkey = {
 
 /** GET /api/account/sign-in-methods */
 export type SignInMethods = {
-  hasPassword: boolean;
   /** Whether it asks for a code after the password. */
   hasTwoFactor: boolean;
-  providers: SignInProvider[];
   passkeys: Passkey[];
 };
 
-/** POST /api/auth/sign-in/username and others. */
+/** POST /api/auth/sign-in/username */
 export type SignInResponse = {
   /** Then a code has to be entered first. */
   twoFactorRedirect?: boolean;
 };
-
-/** POST /api/auth/sign-in/social and /api/auth/link-social */
-export type ProviderResponse = { url: string };
 
 /** POST /api/auth/two-factor/enable */
 export type TwoFactorSetup = { totpURI: string; backupCodes: string[] };
@@ -72,39 +50,8 @@ export type TwoFactorSetup = { totpURI: string; backupCodes: string[] };
 /** POST /api/auth/two-factor/generate-backup-codes */
 export type BackupCodesResponse = { backupCodes: string[] };
 
-export type ManagedUser = Account & {
-  blocked: boolean;
-  hasTwoFactor: boolean;
-  /** ISO 8601. */
-  createdAt: string;
-};
-
-/** GET /api/users?search=&page= */
-export type UsersResponse = {
-  users: ManagedUser[];
-  /** How many match the search, over all pages. */
-  total: number;
-  pageSize: number;
-};
-
-/** PATCH /api/users/:id */
-export type UserChange = { role?: Role; blocked?: boolean };
-
-/** POST /api/users/:id/reset-password */
-export type ResetPasswordResponse = { password: string };
-
-/** What the log of the admins has, by what it is about. */
+/** What the log has, by what it is about. */
 export const AUDIT_KINDS = {
-  accounts: [
-    "account.create",
-    "account.rename",
-    "account.role",
-    "account.block",
-    "account.unblock",
-    "account.reset-password",
-    "account.two-factor-off",
-    "account.delete",
-  ],
   rooms: [
     "room.create",
     "room.import",
@@ -117,14 +64,14 @@ export const AUDIT_KINDS = {
     "room.command",
     "room.back-up",
     "room.restore",
-    "room.add-moderator",
-    "room.remove-moderator",
+    "room.open",
     "room.delete",
   ],
+  players: ["player.add", "player.change", "player.remove"],
   games: [
     "apworld.add",
     "apworld.approve",
-    "apworld.reject",
+    "apworld.refuse",
     "apworld.remove",
     "rom.add",
     "rom.remove",
@@ -133,12 +80,13 @@ export const AUDIT_KINDS = {
 export type AuditKind = keyof typeof AUDIT_KINDS;
 export type AuditAction = (typeof AUDIT_KINDS)[AuditKind][number];
 
+export type AuditActor = "admin" | "player";
+
 export type AuditEntry = {
   id: number;
   /** ISO 8601. */
   createdAt: string;
-  /** The username at that time. */
-  actor: string;
+  actor: AuditActor;
   action: AuditAction;
   /** The name of what it was done to. */
   target: string;
@@ -186,7 +134,7 @@ export type RoomState =
   | "running"
   /** Starts when someone connects. */
   | "sleeping"
-  /** A moderator stopped it, so it only starts when they do. */
+  /** The admin stopped it, so it only starts when they do. */
   | "stopped"
   /** It ended by itself. Its log says why. */
   | "crashed";
@@ -198,30 +146,21 @@ export type RoomPlayer = {
   name: string;
   game: string;
   files: RoomFile[];
-  /** The account that plays it. */
-  account: { id: string; username: string } | null;
+  /** Whether its settings came from the browser that asks. */
+  isOwn: boolean;
 };
 
-/** Which rooms to list. Only admins can list all of them. */
-export const ROOM_VIEWS = ["mine", "public", "all"] as const;
-export type RoomView = (typeof ROOM_VIEWS)[number];
-
-/** GET /api/rooms?view= */
+/** GET /api/rooms. Only for the admin. */
 export type RoomSummary = {
   id: string;
   name: string;
   state: RoomState;
-  port: number;
-  /** Null when the account was deleted. */
-  owner: string | null;
+  /** The one that people can play. The others are kept for later. */
+  isCurrent: boolean;
   playerCount: number;
-  /** The slots of the account that asks. */
-  ownSlots: string[];
   /** ISO 8601. */
   createdAt: string;
   lastActiveAt: string;
-  /** Only for admins, while it runs. */
-  memoryBytes: number | null;
 };
 
 export const GAMES_PER_PLAYER_MAX = 10;
@@ -234,7 +173,8 @@ export type LobbyEntry = {
   name: string;
   game: string;
   isReady: boolean;
-  account: { id: string; username: string };
+  /** Whether it came from the browser that asks. */
+  isOwn: boolean;
 };
 
 export type RoomLobby = {
@@ -242,17 +182,25 @@ export type RoomLobby = {
   entries: LobbyEntry[];
   /** Why the last try to generate failed. */
   problem: string | null;
-  /** What Archipelago printed then. Only for the people who manage the room. */
+  /** What Archipelago printed then. Only for the admin. */
   log: string | null;
 };
 
+/** What happens to the current room when another one takes its place. */
+export const PREVIOUS_ROOM = ["keep", "delete"] as const;
+export type PreviousRoom = (typeof PREVIOUS_ROOM)[number];
+
 /** POST /api/rooms/lobby */
-export type NewLobby = { name: string; gamesPerPlayer: number };
+export type NewLobby = {
+  name: string;
+  gamesPerPlayer: number;
+  previous: PreviousRoom;
+};
 
 /** GET /api/rooms/:id/entries/:entry, and the body to add or replace one. */
 export type EntryYaml = { yaml: string };
 
-/** PUT /api/rooms/:id/ready */
+/** PUT /api/rooms/:id/entries/:entry/ready */
 export type ReadyChange = { isReady: boolean };
 
 /** GET /api/games */
@@ -260,7 +208,7 @@ export type GameChoice = {
   name: string;
   /** False when it needs something that this website doesn't have. */
   isAvailable: boolean;
-  /** Because a ROM is missing, which an admin could add. */
+  /** Because a ROM is missing, which the admin could add. */
   needsRom: boolean;
   /** Not one of Archipelago's own, but from an .apworld file. */
   isAdded: boolean;
@@ -322,16 +270,19 @@ export type GameForm = {
   locations: string[];
 };
 
-/** Added games wait for an admin, as they are programs. */
-export const APWORLD_STATES = ["pending", "approved", "rejected"] as const;
-export type ApworldState = (typeof APWORLD_STATES)[number];
-/** The most that someone can have waiting. */
-export const PENDING_APWORLDS_MAX = 5;
 export const NOTE_MAX = 500;
 
-/** GET /api/apworlds */
+/** Nothing in a file runs, and nobody can download it, before it is approved. */
+export type ApworldState = "pending" | "approved" | "refused";
+
+/** GET /api/apworlds. Players only see their own and the approved ones. */
 export type Apworld = {
   id: string;
+  state: ApworldState;
+  /** Why it was refused. */
+  note: string | null;
+  /** Whether this browser sent it. */
+  isOwn: boolean;
   fileName: string;
   /** What it says itself. Null when it doesn't. */
   game: string | null;
@@ -339,21 +290,74 @@ export type Apworld = {
   /** Python packages that it asks for. This website doesn't add any. */
   requirements: string[];
   size: number;
-  state: ApworldState;
-  /** What the admin said. */
-  note: string | null;
-  /** Null when the account no longer exists. */
-  uploader: string | null;
-  isOwn: boolean;
   createdAt: string;
-  /** Why it can't be used, although it was approved. */
+  /** Why it can't be used. */
   problem: string | null;
 };
 
-/** POST /api/apworlds/:id/decision */
-export type ApworldDecision = { isApproved: boolean; note?: string };
+/** POST /api/apworlds */
+export type NewApworld = { id: string };
 
-/** GET /api/roms. Only for admins. */
+/** POST /api/apworlds/:id/decision */
+export type ApworldDecision = {
+  isApproved: boolean;
+  note?: string;
+};
+
+/** What code can do, from the most to the least unusual in a game. */
+export const FINDING_KINDS = [
+  /** Starts other programs. */
+  "programs",
+  /** Runs code that is made up while it runs. */
+  "code",
+  /** Looks for passwords, or sends to places that are used to collect them. */
+  "secrets",
+  /** Has text that hides what it is. */
+  "hidden",
+  /** Uses Windows directly, or other programs that run. */
+  "system",
+  "network",
+  /** Changes or deletes files. */
+  "files",
+  /** Programs or archives inside of the file. */
+  "included",
+  /** Code that couldn't be read. */
+  "unread",
+] as const;
+export type FindingKind = (typeof FINDING_KINDS)[number];
+
+export type FindingPlace = {
+  file: string;
+  /** Null when it is about the whole file. */
+  line: number | null;
+  code: string;
+  /** Whether it happens as soon as the game is loaded. */
+  isImmediate: boolean;
+};
+
+export type Finding = {
+  kind: FindingKind;
+  /** Of all places, as only the first ones are listed. */
+  count: number;
+  places: FindingPlace[];
+};
+
+/**
+ * GET /api/apworlds/:id/report. Only for the admin. What the code of a file could do,
+ * which is where to look, and not proof of anything.
+ */
+export type ApworldReport = {
+  findings: Finding[];
+  /** Websites and servers that the code mentions. */
+  addresses: string[];
+  fileCount: number;
+  codeFileCount: number;
+  codeLineCount: number;
+  /** SHA-256, to compare it with the author's own file. */
+  checksum: string;
+};
+
+/** GET /api/roms. Only for the admin. */
 export type Rom = {
   id: string;
   name: string;
@@ -363,38 +367,31 @@ export type Rom = {
   isPresent: boolean;
 };
 
-/** GET /api/rooms/:id */
+/** GET /api/rooms/current. Null when there is none. */
+export type CurrentRoomResponse = { room: RoomDetails | null };
+
 export type RoomDetails = {
   id: string;
   name: string;
   state: RoomState;
-  port: number;
   password: string;
   /** Null once there is a game. */
   lobby: RoomLobby | null;
   version: string;
   players: RoomPlayer[];
-  /** Null for everyone who doesn't manage the room. */
+  /** Null for everyone but the admin. */
   management: RoomManagement | null;
 };
 
 export type RoomManagement = {
   settings: RoomSettings;
-  /** Everyone with an account sees it in the list. Otherwise it takes the link. */
-  isPublic: boolean;
-  owner: string | null;
-  moderators: { id: string; username: string }[];
   /** Files that belong to no player, and the spoiler. */
   otherFiles: RoomFile[];
-  /** Only admins choose who manages a room. */
-  canChooseModerators: boolean;
-  canDelete: boolean;
 };
 
 /** PATCH /api/rooms/:id */
 export type RoomChange = {
   name?: string;
-  isPublic?: boolean;
   gamesPerPlayer?: number;
   settings?: RoomSettings;
 };

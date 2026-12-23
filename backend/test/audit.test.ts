@@ -4,20 +4,10 @@ import { after, before, describe, test } from "node:test";
 import { hidePasswords } from "../src/audit/hide-passwords.js";
 import type { AuditEntry, AuditResponse } from "../src/contract.js";
 import { startRunner, stopRunner } from "./fake-runner.js";
-import {
-  admin,
-  ADMIN,
-  find,
-  moderator,
-  newUser,
-  onDatabase,
-  startSite,
-  stopSite,
-  type Visitor,
-} from "./site.js";
+import { Visitor, admin, onDatabase, startSite, stopSite } from "./site.js";
 
-await describe("log of the admins", () => {
-  let host: Visitor;
+await describe("log of the admin", () => {
+  const player: Visitor = new Visitor();
 
   const list = (query = ""): Promise<AuditResponse> =>
     admin.json("GET", `/audit?${query}`);
@@ -41,7 +31,6 @@ await describe("log of the admins", () => {
 
   before(async (): Promise<void> => {
     await startSite({ runnerUrl: await startRunner() });
-    host = await moderator("Host");
   });
 
   after(async (): Promise<void> => {
@@ -49,51 +38,18 @@ await describe("log of the admins", () => {
     stopRunner();
   });
 
-  void test("only admins see it", async () => {
-    assert.equal((await host.send("GET", "/audit")).status, 403);
-  });
-
-  void test("has what admins do to accounts", async () => {
-    const [guest, { id }] = await newUser("Guest");
-    await send(guest, "PUT", "/account/username", { username: "Visitor" });
-    await send(admin, "PATCH", `/users/${id}`, {
-      role: "moderator",
-      blocked: true,
-    });
-    // Nothing changes, so there is nothing to see.
-    await send(admin, "PATCH", `/users/${id}`, { blocked: true });
-    const answer: Response = await admin.send(
-      "POST",
-      `/users/${id}/reset-password`,
-    );
-    const { password } = (await answer.json()) as { password: string };
-    await send(admin, "DELETE", `/users/${id}`);
-    const entries: string[] = await latest(7);
-    assert.ok(!entries.join().includes(password));
-    assert.equal(entries.at(-1), `${ADMIN.username}|account.delete|Visitor|-`);
-    for (const expected of [
-      "Guest|account.create|Guest|-",
-      "Visitor|account.rename|Visitor|Was Guest",
-      `${ADMIN.username}|account.role|Visitor|user → moderator`,
-      `${ADMIN.username}|account.block|Visitor|-`,
-      `${ADMIN.username}|account.reset-password|Visitor|-`,
-    ]) {
-      assert.ok(entries.includes(expected), expected);
-    }
-    assert.equal(
-      (await list("search=Visitor")).entries.filter(
-        ({ action }): boolean => action === "account.block",
-      ).length,
-      1,
-    );
+  void test("only the admin sees it", async () => {
+    assert.equal((await player.send("GET", "/audit")).status, 401);
   });
 
   void test("has what happens to rooms, without passwords", async () => {
-    const response: Response = await host.send("POST", "/rooms?name=First");
+    const response: Response = await admin.send(
+      "POST",
+      "/rooms?name=First&previous=keep",
+    );
     const { id } = (await response.json()) as { id: string };
-    await send(host, "PATCH", `/rooms/${id}`, {
+    await send(admin, "PATCH", `/rooms/${id}`, {
       name: "Second",
-      isPublic: true,
       settings: {
         password: "hunter2",
         hintCost: 10,
@@ -102,50 +58,63 @@ await describe("log of the admins", () => {
         remainingMode: "goal",
       },
     });
-    await send(host, "POST", `/rooms/${id}/state`, { action: "stop" });
-    const { id: hostId } = await find("Host");
-    await send(admin, "POST", `/rooms/${id}/moderators`, { username: "host" });
-    await send(admin, "DELETE", `/rooms/${id}/moderators/${hostId}`);
-    await send(admin, "DELETE", `/rooms/${id}`);
-    assert.deepEqual(await latest(6), [
-      "Host|room.import|First|-",
-      "Host|room.change|Second|Was First, Now public, Server settings",
-      "Host|room.stop|Second|-",
-      `${ADMIN.username}|room.add-moderator|Second|Host`,
-      `${ADMIN.username}|room.remove-moderator|Second|Host`,
-      `${ADMIN.username}|room.delete|Second|-`,
+    await send(admin, "POST", `/rooms/${id}/state`, { action: "stop" });
+    await send(admin, "POST", "/rooms/lobby", {
+      name: "Third",
+      gamesPerPlayer: 1,
+      previous: "delete",
+    });
+    assert.deepEqual(await latest(5), [
+      "admin|room.import|First|-",
+      "admin|room.change|Second|Was First, Server settings",
+      "admin|room.stop|Second|-",
+      "admin|room.delete|Second|-",
+      "admin|room.create|Third|-",
     ]);
   });
 
-  void test("has the added games, and nothing that was refused", async () => {
-    await send(host, "POST", "/apworlds", "logged");
-    const [{ id } = { id: "" }] = await admin.json<{ id: string }[]>(
-      "GET",
-      "/apworlds",
-    );
-    assert.equal(
-      (
-        await host.send("POST", `/apworlds/${id}/decision`, {
-          isApproved: true,
-        })
-      ).status,
-      403,
-    );
-    await send(admin, "POST", `/apworlds/${id}/decision`, {
-      isApproved: false,
-      note: "No",
-    });
-    await send(admin, "DELETE", "/roms/zelda.rom");
+  void test("has what players do with their settings", async () => {
+    const { id } = await admin.room();
+    const path = `/rooms/${id}/entries`;
+    await send(player, "POST", path, { yaml: "Alice" });
+    const entry = (await player.room()).lobby?.entries[0]?.id ?? 0;
+    await send(player, "PUT", `${path}/${String(entry)}`, { yaml: "Bob" });
+    await send(admin, "DELETE", `${path}/${String(entry)}`);
     assert.deepEqual(await latest(3), [
-      "Host|apworld.add|logged.apworld|Version 1.0.0",
-      `${ADMIN.username}|apworld.reject|logged.apworld|No`,
-      `${ADMIN.username}|rom.remove|zelda.rom|-`,
+      "player|player.add|Alice|VVVVVV",
+      "player|player.change|Bob|Was Alice",
+      "admin|player.remove|Bob|VVVVVV",
+    ]);
+  });
+
+  void test("has the added games, and what the admin decided", async () => {
+    for (const isApproved of [false, true]) {
+      const response: Response = await player.send(
+        "POST",
+        "/apworlds",
+        "logged",
+      );
+      const { id } = (await response.json()) as { id: string };
+      await send(admin, "POST", `/apworlds/${id}/decision`, {
+        isApproved,
+        ...(!isApproved && { note: "Too old" }),
+      });
+      if (isApproved) await send(admin, "DELETE", `/apworlds/${id}`);
+    }
+    await send(admin, "DELETE", "/roms/zelda.rom");
+    assert.deepEqual(await latest(6), [
+      "player|apworld.add|logged.apworld|Version 1.0.0",
+      "admin|apworld.refuse|logged.apworld|Too old",
+      "player|apworld.add|logged.apworld|Version 1.0.0",
+      "admin|apworld.approve|logged.apworld|Version 1.0.0",
+      "admin|apworld.remove|logged.apworld|-",
+      "admin|rom.remove|zelda.rom|-",
     ]);
   });
 
   void test("can be searched and filtered", async () => {
     const { entries, total } = await list("kind=games&search=LOGGED");
-    assert.equal(total, 2);
+    assert.equal(total, 5);
     assert.ok(entries.every(({ action }) => action.startsWith("apworld.")));
     assert.equal((await list("search=%25")).total, 0);
     assert.equal((await admin.send("GET", "/audit?kind=x")).status, 400);
@@ -155,7 +124,7 @@ await describe("log of the admins", () => {
     await onDatabase(
       `update audit set "createdAt" = now() - interval '181 days' where target = 'zelda.rom'`,
     );
-    await newUser("Later");
+    await send(admin, "DELETE", "/roms/other.rom");
     assert.equal((await list("search=zelda.rom")).total, 0);
     assert.ok((await list()).total > 0);
   });

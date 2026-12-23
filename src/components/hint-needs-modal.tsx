@@ -2,16 +2,22 @@
 
 import { Button, Checkbox, Group, Modal, Stack, Text } from "@mantine/core";
 import type { Client } from "archipelago.js";
+import dynamic from "next/dynamic";
 import { Fragment, type ChangeEvent, type ReactElement } from "react";
 
 import { ColoredPart } from "@/components/colored-part";
-import { HintChain } from "@/components/hint-chain";
 import { HintStateBadge } from "@/components/hint-state-badge";
 import { HintSummary } from "@/components/hint-summary";
+import { PartLoader } from "@/components/part-loader";
 import { isWantedBy } from "@/components/priority-button";
 import type { LinkedHint } from "@/lib/hint-links";
 import type { HintId, RoomHint } from "@/lib/hint-store";
 import type { LinkedHints } from "@/lib/use-linked-hints";
+
+const HintChain = dynamic(
+  () => import("@/components/hint-chain").then(({ HintChain }) => HintChain),
+  { loading: PartLoader },
+);
 
 type HintNeedsModalProps = {
   client: Client;

@@ -1,3 +1,24 @@
+/* Everything here depends on the mode of the page rather than on whether the
+   switch is checked, which is only known once the page's scripts run. */
+.track.track {
+  cursor: pointer;
+  transition-duration: 300ms;
+}
+
+.thumb.thumb {
+  transition-duration: 300ms;
+}
+
+html[data-mantine-color-scheme="dark"] .track {
+  --switch-bg: var(--switch-color);
+}
+
+html[data-mantine-color-scheme="dark"] .thumb {
+  --switch-thumb-start: calc(
+    100% - var(--switch-thumb-size) - var(--switch-track-label-padding)
+  );
+}
+
 /* The sun's disc grows and turns blue, its rays fold in, and a shadow moves
    over it to leave a moon. */
 .icon {
@@ -28,20 +49,20 @@
   transform: translate(14px, -14px);
 }
 
-.icon[data-dark] {
+html[data-mantine-color-scheme="dark"] .icon {
   color: var(--mantine-color-blue-7);
 }
 
-.icon[data-dark] .disc {
+html[data-mantine-color-scheme="dark"] .icon .disc {
   transform: none;
 }
 
-.icon[data-dark] .rays {
+html[data-mantine-color-scheme="dark"] .icon .rays {
   opacity: 0;
   transform: rotate(90deg) scale(0.3);
 }
 
-.icon[data-dark] .shadow {
+html[data-mantine-color-scheme="dark"] .icon .shadow {
   transform: none;
 }
 

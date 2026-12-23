@@ -9,8 +9,8 @@ import { startApp, type RunningApp } from "../src/app.js";
 import type { Config } from "../src/config.js";
 import type {
   AccountResponse,
-  ManagedUser,
-  UsersResponse,
+  CurrentRoomResponse,
+  RoomDetails,
 } from "../src/contract.js";
 
 // Runs against a real PostgreSQL server, in a database of its own.
@@ -19,7 +19,7 @@ const SERVER: string =
   "postgres://postgres:test@127.0.0.1:55432/postgres";
 const NAME = `test_${String(Date.now())}_${String(process.pid)}`;
 export const SITE = "https://hints.example.com";
-export const ADMIN = { username: "TheAdmin", password: "admin-password-1" };
+export const PASSWORD = "admin-password-1";
 
 const databaseUrl: URL = new URL(SERVER);
 databaseUrl.pathname = `/${NAME}`;
@@ -28,18 +28,10 @@ export const config: Config = {
   databaseUrl: databaseUrl.href,
   authSecret: "a-secret-that-is-only-for-the-tests!",
   siteOrigin: SITE,
-  signIn: {
-    google: { clientId: "google-id", clientSecret: "google-secret" },
-    discord: { clientId: "discord-id", clientSecret: "discord-secret" },
-    hasPasskeys: true,
-  },
-  firstAdmin: ADMIN,
+  hasPasskeys: true,
+  adminPassword: PASSWORD,
   rooms: {
-    addresses: {
-      domain: "play.example.com",
-      firstPort: 28000,
-      lastPort: 28001,
-    },
+    address: { domain: "play.example.com", port: 28000 },
     secret: "only-for-the-tests-of-this-project!",
     runnerUrl: "http://127.0.0.1:9",
     gatewayHost: "127.0.0.1",
@@ -122,49 +114,25 @@ export class Visitor {
     return JSON.parse(text) as T;
   }
 
-  signUp(username: string, password = "user-password-1"): Promise<Response> {
-    return this.send("POST", "/auth/sign-up/email", { username, password });
+  signIn(password: string = PASSWORD): Promise<Response> {
+    return this.send("POST", "/auth/sign-in/username", { password });
   }
 
-  signIn(username: string, password = "user-password-1"): Promise<Response> {
-    return this.send("POST", "/auth/sign-in/username", { username, password });
+  async isAdmin(): Promise<boolean> {
+    return (await this.json<AccountResponse>("GET", "/account")).isAdmin;
   }
 
-  async account(): Promise<AccountResponse["account"]> {
-    return (await this.json<AccountResponse>("GET", "/account")).account;
+  async room(): Promise<RoomDetails> {
+    const { room }: CurrentRoomResponse = await this.json(
+      "GET",
+      "/rooms/current",
+    );
+    assert.ok(room, "There is no room.");
+    return room;
   }
 }
 
 export const admin: Visitor = new Visitor();
-
-export async function find(username: string): Promise<ManagedUser> {
-  const { users }: UsersResponse = await admin.json<UsersResponse>(
-    "GET",
-    `/users?search=${encodeURIComponent(username)}`,
-  );
-  const user: ManagedUser | undefined = users.find(
-    (one: ManagedUser): boolean => one.username === username,
-  );
-  assert.ok(user, `${username} is not listed`);
-  return user;
-}
-
-export async function newUser(
-  username: string,
-): Promise<[Visitor, ManagedUser]> {
-  const visitor: Visitor = new Visitor();
-  assert.equal((await visitor.signUp(username)).status, 200);
-  return [visitor, await find(username)];
-}
-
-export async function moderator(name: string): Promise<Visitor> {
-  const [visitor, { id }] = await newUser(name);
-  assert.equal(
-    (await admin.send("PATCH", `/users/${id}`, { role: "moderator" })).status,
-    204,
-  );
-  return visitor;
-}
 
 /** Starts the API with an empty database, and signs the admin in. */
 export async function startSite(
@@ -172,10 +140,7 @@ export async function startSite(
 ): Promise<void> {
   await onServer(`create database ${NAME}`);
   app = await startApp({ ...config, rooms: { ...config.rooms, ...rooms } });
-  assert.equal(
-    (await admin.signIn(ADMIN.username, ADMIN.password)).status,
-    200,
-  );
+  assert.equal((await admin.signIn()).status, 200);
 }
 
 export async function stopSite(): Promise<void> {

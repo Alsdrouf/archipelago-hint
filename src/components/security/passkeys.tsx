@@ -27,13 +27,11 @@ const NAME: AccountField<"name"> = {
 
 type PasskeysSectionProps = {
   passkeys: Passkey[];
-  username: string;
   onChange: () => void;
 };
 
 export function PasskeysSection({
   passkeys,
-  username,
   onChange,
 }: PasskeysSectionProps): ReactElement {
   const [adding, setAdding] = useState<boolean>(false);
@@ -86,7 +84,7 @@ export function PasskeysSection({
           fields={[NAME]}
           submitLabel="Continue"
           onSubmit={async ({ name }): Promise<void> => {
-            await addPasskey(name.trim(), username);
+            await addPasskey(name.trim());
             onChange();
             setAdding(false);
           }}

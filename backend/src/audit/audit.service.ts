@@ -1,10 +1,10 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import type { Insertable, Kysely, SelectQueryBuilder } from "kysely";
+import type { Kysely, SelectQueryBuilder } from "kysely";
 
 import {
   AUDIT_KINDS,
-  type Account,
   type AuditAction,
+  type AuditActor,
   type AuditEntry,
   type AuditKind,
   type AuditResponse,
@@ -15,42 +15,34 @@ import { containing } from "../shared/like.js";
 const PAGE_SIZE = 50;
 const KEEP_MS: number = 180 * 24 * 60 * 60 * 1000;
 
-const logger: Logger = new Logger("Audit");
-
-/** Never fails, as what it is about was already done. */
-export async function writeAudit(
-  database: Kysely<Database>,
-  entry: Insertable<Database["audit"]>,
-): Promise<void> {
-  try {
-    await database.insertInto("audit").values(entry).execute();
-    await database
-      .deleteFrom("audit")
-      .where("createdAt", "<", new Date(Date.now() - KEEP_MS))
-      .execute();
-  } catch (error: unknown) {
-    logger.error(`Couldn't write "${entry.action}" down: ${String(error)}`);
-  }
-}
-
-/** Who did what, for admins. The names stay, also when something is deleted. */
+/** What happened with the rooms and games. The names stay after deleting. */
 @Injectable()
 export class AuditService {
+  private readonly logger: Logger = new Logger("Audit");
+
   constructor(@Inject(DATABASE) private readonly database: Kysely<Database>) {}
 
-  /** To be called once it is done. Must not get passwords. */
-  record(
-    { username }: Pick<Account, "username">,
+  /**
+   * To be called once it is done, so it never fails. Must not get passwords.
+   */
+  async record(
+    actor: AuditActor,
     action: AuditAction,
     target: string,
     detail: string | null = null,
   ): Promise<void> {
-    return writeAudit(this.database, {
-      actor: username,
-      action,
-      target,
-      detail,
-    });
+    try {
+      await this.database
+        .insertInto("audit")
+        .values({ actor, action, target, detail })
+        .execute();
+      await this.database
+        .deleteFrom("audit")
+        .where("createdAt", "<", new Date(Date.now() - KEEP_MS))
+        .execute();
+    } catch (error: unknown) {
+      this.logger.error(`Couldn't write "${action}" down: ${String(error)}`);
+    }
   }
 
   async list(

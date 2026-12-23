@@ -1,57 +1,48 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import type { Apworld } from "../src/contract.js";
-import { startRunner, stopRunner, uploads, worlds } from "./fake-runner.js";
+import type {
+  AccountResponse,
+  Apworld,
+  ApworldDecision,
+  NewApworld,
+} from "../src/contract.js";
 import {
-  admin,
-  moderator,
-  newUser,
-  startSite,
-  stopSite,
-  type Visitor,
-} from "./site.js";
+  REPORT,
+  startRunner,
+  stopRunner,
+  uploads,
+  worlds,
+} from "./fake-runner.js";
+import { Visitor, admin, startSite, stopSite } from "./site.js";
 
 await describe("added games", () => {
-  let alice: Visitor;
-  let bob: Visitor;
-  let host: Visitor;
+  const player: Visitor = new Visitor();
 
   const list = (visitor: Visitor): Promise<Apworld[]> =>
     visitor.json("GET", "/apworlds");
-  const names = async (visitor: Visitor): Promise<string[]> =>
-    (await list(visitor)).map(({ fileName }: Apworld): string => fileName);
-  const find = async (module: string, state = "pending"): Promise<Apworld> => {
-    const found: Apworld | undefined = (await list(admin)).find(
-      (one: Apworld): boolean =>
-        one.fileName === `${module}.apworld` && one.state === state,
-    );
-    assert.ok(found, `${module} is not listed`);
-    return found;
-  };
   const send = async (
     visitor: Visitor,
     method: string,
     path: string,
     body?: unknown,
   ): Promise<number> => (await visitor.send(method, path, body)).status;
-  const decide = async (
-    visitor: Visitor,
-    module: string,
-    body: object,
-  ): Promise<number> =>
-    send(
-      visitor,
-      "POST",
-      `/apworlds/${(await find(module)).id}/decision`,
-      body,
-    );
+  /** Sends a file, and returns its path. */
+  const upload = async (visitor: Visitor, file: string): Promise<string> => {
+    const response: Response = await visitor.send("POST", "/apworlds", file);
+    assert.equal(response.status, 201);
+    return `/apworlds/${((await response.json()) as NewApworld).id}`;
+  };
+  const decide = (
+    path: string,
+    decision: ApworldDecision,
+    visitor: Visitor = admin,
+  ): Promise<number> => send(visitor, "POST", `${path}/decision`, decision);
+  const waiting = async (visitor: Visitor): Promise<number> =>
+    (await visitor.json<AccountResponse>("GET", "/account")).waitingGames;
 
   before(async (): Promise<void> => {
     await startSite({ runnerUrl: await startRunner() });
-    [alice] = await newUser("Alice");
-    [bob] = await newUser("Bob");
-    host = await moderator("Host");
   });
 
   after(async (): Promise<void> => {
@@ -59,79 +50,106 @@ await describe("added games", () => {
     stopRunner();
   });
 
-  void test("a file waits until an admin approves it", async () => {
-    assert.equal(await send(alice, "POST", "/apworlds", "bad"), 422);
-    assert.equal(await send(alice, "POST", "/apworlds", "first"), 204);
-    assert.deepEqual(await names(alice), ["first.apworld"]);
-    assert.deepEqual(await names(bob), []);
-    const { id } = await find("first");
-    assert.equal(await send(bob, "GET", `/apworlds/${id}/file`), 403);
-    assert.equal(await send(alice, "GET", `/apworlds/${id}/file`), 200);
-    for (const visitor of [alice, host]) {
-      assert.equal(await decide(visitor, "first", { isApproved: true }), 403);
-    }
+  void test("a file of a player waits for the admin", async () => {
+    const other: Visitor = new Visitor();
+    assert.equal(await send(player, "POST", "/apworlds", "bad"), 422);
+    const path: string = await upload(player, "first");
+    const [own]: Apworld[] = await list(player);
+    assert.equal(own?.state, "pending");
+    assert.equal(own.isOwn, true);
+    assert.equal((await list(admin))[0]?.isOwn, false);
+    assert.deepEqual(await list(other), []);
     assert.ok(!worlds.has("first"));
+    assert.equal(await waiting(admin), 1);
+    assert.equal(await waiting(player), 0);
 
-    assert.equal(await decide(admin, "first", { isApproved: true }), 204);
+    // Until then, only the admin gets the file and what is in it.
+    for (const visitor of [player, other]) {
+      assert.equal(await send(visitor, "GET", `${path}/file`), 403);
+      assert.equal(await send(visitor, "GET", `${path}/report`), 401);
+      assert.equal(await decide(path, { isApproved: true }, visitor), 401);
+    }
+    assert.equal(await send(other, "DELETE", path), 403);
+    assert.equal(await send(admin, "GET", `${path}/file`), 200);
+    assert.deepEqual(await admin.json("GET", `${path}/report`), REPORT);
+
+    assert.equal(await decide(path, { isApproved: true }), 204);
+    assert.equal(await decide(path, { isApproved: true }), 409);
     assert.ok(worlds.has("first"));
     assert.equal(uploads.size, 0);
-    const [game]: Apworld[] = await list(bob);
+    assert.equal(await waiting(admin), 0);
+    const [game]: Apworld[] = await list(other);
     assert.equal(game?.game, "Game first");
-    assert.equal(game.isOwn, false);
-    const file: Response = await bob.send("GET", `/apworlds/${id}/file`);
+    assert.equal(game.state, "approved");
+    const file: Response = await other.send("GET", `${path}/file`);
     assert.equal(file.status, 200);
     assert.match(
       file.headers.get("content-disposition") ?? "",
       /attachment.*first\.apworld/,
     );
-    assert.equal(await send(alice, "DELETE", `/apworlds/${id}`), 403);
+    assert.equal(await send(player, "DELETE", path), 403);
   });
 
-  void test("a new version replaces the old one", async () => {
-    await send(bob, "POST", "/apworlds", "first");
-    assert.equal(await decide(admin, "first", { isApproved: true }), 204);
-    assert.deepEqual(await names(alice), ["first.apworld"]);
-    const { id, isOwn } = await find("first", "approved");
-    assert.equal(isOwn, false);
-    assert.equal(await send(admin, "DELETE", `/apworlds/${id}`), 204);
+  void test("a new version replaces the old one once it is approved", async () => {
+    const path: string = await upload(admin, "first");
+    assert.equal((await list(player)).length, 1);
+    assert.equal((await list(admin)).length, 2);
+    assert.equal(await decide(path, { isApproved: true }), 204);
+    const games: Apworld[] = await list(admin);
+    assert.deepEqual(
+      games.map(({ id }: Apworld): string => `/apworlds/${id}`),
+      [path],
+    );
+    assert.equal(await send(admin, "DELETE", path), 204);
+    assert.equal(await send(admin, "DELETE", path), 404);
     assert.ok(!worlds.has("first"));
   });
 
-  void test("one that doesn't work keeps waiting", async () => {
-    await send(alice, "POST", "/apworlds", "broken");
-    assert.equal(await decide(admin, "broken", { isApproved: true }), 422);
+  void test("the player sees why a file was refused", async () => {
+    const path: string = await upload(player, "second");
     assert.equal(
-      await decide(admin, "broken", { isApproved: false, note: "Broken" }),
+      await decide(path, { isApproved: false, note: " Too old " }),
       204,
     );
-    const [rejected]: Apworld[] = await list(alice);
-    assert.equal(rejected?.state, "rejected");
-    assert.equal(rejected.note, "Broken");
     assert.equal(uploads.size, 0);
-    const path = `/apworlds/${rejected.id}`;
-    assert.equal(await send(alice, "GET", `${path}/file`), 404);
-    assert.equal(await send(bob, "DELETE", path), 403);
-    assert.equal(
-      await send(admin, "POST", `${path}/decision`, { isApproved: true }),
-      409,
-    );
-    assert.equal(await send(alice, "DELETE", path), 204);
+    const [game]: Apworld[] = await list(player);
+    assert.equal(game?.state, "refused");
+    assert.equal(game.note, "Too old");
+    assert.equal(await send(admin, "GET", `${path}/file`), 404);
+    assert.equal(await send(player, "DELETE", path), 204);
+    assert.deepEqual(await list(admin), []);
   });
 
-  void test("nobody can fill the list", async () => {
-    for (let index = 0; index < 5; index += 1) {
-      const name = `many${String(index)}`;
-      assert.equal(await send(bob, "POST", "/apworlds", name), 204);
-    }
-    assert.equal(await send(bob, "POST", "/apworlds", "more"), 409);
+  void test("one that doesn't work goes on waiting", async () => {
+    const path: string = await upload(admin, "broken");
+    assert.equal(await decide(path, { isApproved: true }), 422);
+    assert.equal((await list(admin))[0]?.state, "pending");
+    assert.equal(await send(admin, "DELETE", path), 204);
+    assert.equal(uploads.size, 0);
   });
 
-  void test("only admins see and change ROMs", async () => {
-    for (const visitor of [alice, host]) {
-      assert.equal(await send(visitor, "GET", "/roms"), 403);
-      assert.equal(await send(visitor, "POST", "/roms?name=x", "rom"), 403);
-      assert.equal(await send(visitor, "DELETE", "/roms/zelda.rom"), 403);
+  void test("players can't send too many", async () => {
+    const busy: Visitor = new Visitor();
+    const paths: string[] = [];
+    for (const name of ["one", "two", "three"]) {
+      paths.push(await upload(busy, name));
     }
+    assert.equal(await send(busy, "POST", "/apworlds", "four"), 409);
+    assert.equal(await send(busy, "DELETE", paths[0] ?? ""), 204);
+    paths[0] = await upload(busy, "four");
+    for (const path of paths) await send(busy, "DELETE", path);
+    for (let count = 5; count < 10; count += 1) {
+      assert.equal(await send(busy, "POST", "/apworlds", "bad"), 422);
+    }
+    assert.equal(await send(busy, "POST", "/apworlds", "bad"), 429);
+    // The admin has no limits.
+    assert.equal(await send(admin, "POST", "/apworlds", "bad"), 422);
+  });
+
+  void test("only the admin sees and changes ROMs", async () => {
+    assert.equal(await send(player, "GET", "/roms"), 401);
+    assert.equal(await send(player, "POST", "/roms?name=x", "rom"), 401);
+    assert.equal(await send(player, "DELETE", "/roms/zelda.rom"), 401);
     assert.equal(await send(admin, "GET", "/roms"), 200);
     assert.equal(await send(admin, "POST", "/roms?name=x", "rom"), 200);
     assert.equal(await send(admin, "DELETE", "/roms/zelda.rom"), 204);

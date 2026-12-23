@@ -1,1 +1,1 @@
-export { AccountPage as default } from "@/components/account-page";
+export { SidePage as default } from "@/components/side-page";

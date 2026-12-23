@@ -1,4 +1,4 @@
-import type { ConnectionDetails } from "@/lib/archipelago";
+import type { ConnectionDetails } from "@/lib/server-address";
 
 const KEY: string = "archipelago-hint:connection";
 
@@ -7,7 +7,7 @@ const OFF: string = "off";
 
 export type SavedConnection = {
   details: ConnectionDetails;
-  /** Off after an automatic login failed, until the next successful login. */
+  /** Off after disconnecting or a failed automatic login, until the next login. */
   autoLogin: boolean;
 };
 
@@ -79,10 +79,17 @@ export function rememberConnection(details: ConnectionDetails): void {
   if (isRemembering()) saveConnection({ details, autoLogin: true });
 }
 
-/** After connecting by itself failed, so that it doesn't try again. */
-export function stopAutoLogin(details: ConnectionDetails): void {
+/**
+ * After disconnecting, or when connecting by itself failed, so that it doesn't try
+ * again. Forgets the password. Returns what is left to fill in the form with.
+ */
+export function stopAutoLogin(details: ConnectionDetails): ConnectionDetails {
   openedRoom = null;
-  if (isRemembering()) saveConnection({ details, autoLogin: false });
+  const withoutPassword: ConnectionDetails = { ...details, password: "" };
+  if (isRemembering()) {
+    saveConnection({ details: withoutPassword, autoLogin: false });
+  }
+  return withoutPassword;
 }
 
 function saveConnection({

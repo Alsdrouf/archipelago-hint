@@ -7,13 +7,13 @@ import { json } from "express";
 import type { Kysely } from "kysely";
 
 import { AppModule } from "./app.module.js";
+import { createAdmin } from "./auth/admin.js";
 import { authPaths, createAuth, migrateAuth, type Auth } from "./auth/auth.js";
 import { requireOwnOrigin } from "./auth/origin.js";
 import type { Config } from "./config.js";
 import { openDatabase, type Database } from "./database/database.js";
 import { migrateDatabase } from "./database/migrations.js";
 import { serveRoomSockets } from "./rooms/room-socket.js";
-import { createFirstAdmin } from "./users/first-admin.js";
 
 export type RunningApp = { server: Server; close: () => Promise<void> };
 
@@ -23,7 +23,7 @@ export async function startApp(config: Config): Promise<RunningApp> {
   const auth: Auth = createAuth(config, database);
   await migrateAuth(auth);
   await migrateDatabase(database);
-  await createFirstAdmin(config, database, auth);
+  await createAdmin(config, database, auth);
 
   const app: NestExpressApplication =
     await NestFactory.create<NestExpressApplication>(

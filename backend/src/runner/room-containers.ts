@@ -213,7 +213,7 @@ export class RoomContainers {
     return state.OOMKilled || !NORMAL_EXITS.includes(state.ExitCode);
   }
 
-  async list(withMemory: boolean): Promise<RoomContainer[]> {
+  async list(): Promise<RoomContainer[]> {
     const found: Docker.ContainerInfo[] = await this.docker.listContainers({
       all: true,
       filters: {
@@ -225,34 +225,16 @@ export class RoomContainers {
         const roomId: string | undefined = Labels[ROOM_LABEL];
         if (roomId === undefined) return null;
         if (State === "running") {
-          return {
-            roomId,
-            state: "running",
-            memoryBytes: withMemory ? await this.memory(roomId) : null,
-          };
+          return { roomId, state: "running" };
         }
         const state = (await this.inspect(roomId))?.State;
         return {
           roomId,
           state: state && this.isCrash(state) ? "crashed" : "ended",
-          memoryBytes: null,
         };
       }),
     );
     return rooms.filter((room): room is RoomContainer => room !== null);
-  }
-
-  private async memory(roomId: string): Promise<number | null> {
-    try {
-      const { memory_stats } = await this.get(roomId).stats({
-        stream: false,
-        "one-shot": true,
-      });
-      return memory_stats.usage;
-    } catch (error: unknown) {
-      if (hasStatus(error, 404, 409)) return null;
-      throw error;
-    }
   }
 
   private async inspect(

@@ -9,7 +9,6 @@ const defaults: Record<string, () => string> = {
   AUTH_SECRET: (): string => randomBytes(32).toString("hex"),
   INTERNAL_SECRET: (): string => randomBytes(32).toString("hex"),
   POSTGRES_PASSWORD: (): string => randomBytes(24).toString("hex"),
-  ADMIN_USERNAME: (): string => "admin",
   ADMIN_PASSWORD: (): string => randomBytes(9).toString("base64url"),
 };
 
@@ -24,6 +23,6 @@ if (missing.length > 0) {
   // Only for this user, where the system supports it.
   appendFileSync(FILE, `${separator}${missing.join("\n")}\n`, { mode: 0o600 });
   console.log(
-    `Added random passwords to ${FILE}. The first admin's name and password are there too.`,
+    `Added random passwords to ${FILE}. The admin's password is there too.`,
   );
 }

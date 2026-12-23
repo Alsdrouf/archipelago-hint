@@ -16,20 +16,16 @@ const target: z.ZodType<Target> = z.object({
   port: z.number(),
 });
 
-const ask = (path: string, body: object): Promise<Response> =>
-  fetch(new URL(`/internal/${path}`, config.apiUrl), {
+const ask = (action: "open" | "active"): Promise<Response> =>
+  fetch(new URL(`/internal/room/${action}`, config.apiUrl), {
     method: "POST",
-    headers: {
-      ...internalHeaders(config.secret),
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(body),
+    headers: internalHeaders(config.secret),
     signal: AbortSignal.timeout(API_TIMEOUT_MS),
   });
 
 const gateway: Gateway = new Gateway({
-  openRoom: async (port: number): Promise<Target | null> => {
-    const response: Response = await ask("rooms/open", { port });
+  openRoom: async (): Promise<Target | null> => {
+    const response: Response = await ask("open");
     if (response.status === 404 || response.status === 409) return null;
     if (!response.ok)
       throw new Error(`The API said ${String(response.status)}`);
@@ -42,17 +38,14 @@ const gateway: Gateway = new Gateway({
       })
     : null,
 });
-await gateway.listen(config.ports.first, config.ports.last);
-console.log(
-  `Rooms are on ports ${String(config.ports.first)} to ${String(config.ports.last)}.`,
-);
+await gateway.listen(config.port);
+console.log(`The room is on port ${String(config.port)}.`);
 
-// Rooms with someone in them don't go to sleep.
+// The room doesn't go to sleep while someone is in it.
 const timer: NodeJS.Timeout = setInterval((): void => {
-  const ports: number[] = gateway.activePorts();
-  if (ports.length === 0) return;
-  ask("rooms/active", { ports }).catch((error: unknown): void =>
-    console.error("Couldn't report the active rooms:", error),
+  if (!gateway.isActive()) return;
+  ask("active").catch((error: unknown): void =>
+    console.error("Couldn't report that the room is active:", error),
   );
 }, REPORT_EVERY_MS);
 

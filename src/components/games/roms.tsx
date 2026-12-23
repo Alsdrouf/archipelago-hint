@@ -22,7 +22,7 @@ import type { ApiData } from "@/lib/use-api";
 
 type Result = { file: string; text: string; isAdded: boolean };
 
-/** The ROMs that games ask for. Only for admins. */
+/** The ROMs that games ask for. Only for the admin. */
 export function Roms({
   list: { data: roms, error, reload },
 }: {

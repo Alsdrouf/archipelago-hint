@@ -8,11 +8,11 @@ const HEAD_TIMEOUT_MS = 10_000;
 /** A room that was asleep has to load its game first. */
 const ROOM_READY_MS = 30_000;
 const RETRY_MS = 200;
-const MAX_CONNECTIONS_PER_ROOM = 500;
+const MAX_CONNECTIONS = 500;
 
 export type Target = { host: string; port: number };
-/** Wakes the room of a port. Null when there is none, or it was stopped. */
-export type OpenRoom = (port: number) => Promise<Target | null>;
+/** Wakes the room. Null when there is none, or it was stopped. */
+export type OpenRoom = () => Promise<Target | null>;
 
 type GatewayOptions = {
   openRoom: OpenRoom;
@@ -98,41 +98,37 @@ function join(a: Socket, b: Socket): void {
 }
 
 /**
- * Where the game clients connect. Each room has its own port here, and its
- * container can't be reached in another way. A room that sleeps wakes up first.
+ * Where the game clients connect. The container of the room can't be reached in
+ * another way. When it sleeps, it wakes up first.
  */
 export class Gateway {
-  private readonly servers: Server[] = [];
-  private readonly open: Map<number, number> = new Map<number, number>();
+  private readonly server: Server = createServer((socket: Socket): void => {
+    // An error always closes it, which is dealt with where it matters.
+    socket.on("error", (): void => undefined);
+    this.receive(socket);
+  });
+  /** How many are connected. */
+  private open = 0;
 
   constructor(private readonly options: GatewayOptions) {}
 
-  /** The ports with someone connected. */
-  activePorts(): number[] {
-    return [...this.open.keys()];
+  isActive(): boolean {
+    return this.open > 0;
   }
 
-  async listen(first: number, last: number): Promise<void> {
-    for (let port = first; port <= last; port += 1) {
-      const server: Server = createServer((socket: Socket): void => {
-        // An error always closes it, which is dealt with where it matters.
-        socket.on("error", (): void => undefined);
-        this.receive(socket, port);
-      });
-      server.maxConnections = MAX_CONNECTIONS_PER_ROOM;
-      await new Promise<void>((resolve, reject): void => {
-        server.once("error", reject);
-        server.listen(port, resolve);
-      });
-      this.servers.push(server);
-    }
+  async listen(port: number): Promise<void> {
+    this.server.maxConnections = MAX_CONNECTIONS;
+    await new Promise<void>((resolve, reject): void => {
+      this.server.once("error", reject);
+      this.server.listen(port, resolve);
+    });
   }
 
   close(): void {
-    for (const server of this.servers) server.close();
+    this.server.close();
   }
 
-  private receive(socket: Socket, port: number): void {
+  private receive(socket: Socket): void {
     const timer: NodeJS.Timeout = setTimeout(
       (): void => void socket.destroy(),
       HEAD_TIMEOUT_MS,
@@ -143,14 +139,14 @@ export class Gateway {
       socket.pause();
       socket.unshift(start);
       if (start[0] !== TLS_HANDSHAKE) {
-        void this.forward(socket, port);
+        void this.forward(socket);
       } else if (this.options.secureContext) {
         const secured: TLSSocket = new TLSSocket(socket, {
           isServer: true,
           secureContext: this.options.secureContext,
         });
         secured.on("error", (): void => void socket.destroy());
-        void this.forward(secured, port);
+        void this.forward(secured);
       } else {
         // Clients try this first, and then without encryption.
         socket.destroy();
@@ -158,7 +154,7 @@ export class Gateway {
     });
   }
 
-  private async forward(socket: Socket, port: number): Promise<void> {
+  private async forward(socket: Socket): Promise<void> {
     const head: Buffer | null = await readHead(socket);
     if (!head) {
       socket.destroy();
@@ -175,9 +171,9 @@ export class Gateway {
 
     let target: Target | null;
     try {
-      target = await this.options.openRoom(port);
+      target = await this.options.openRoom();
     } catch (error: unknown) {
-      console.error(`Couldn't open the room of port ${String(port)}:`, error);
+      console.error("Couldn't open the room:", error);
       refuse(socket, "503 Service Unavailable", "Try again in a moment.\n");
       return;
     }
@@ -195,11 +191,9 @@ export class Gateway {
       return;
     }
 
-    this.open.set(port, (this.open.get(port) ?? 0) + 1);
+    this.open += 1;
     socket.once("close", (): void => {
-      const left: number = (this.open.get(port) ?? 1) - 1;
-      if (left > 0) this.open.set(port, left);
-      else this.open.delete(port);
+      this.open -= 1;
     });
     room.write(head);
     join(socket, room);

@@ -7,7 +7,6 @@ import type {
   GameChoice,
   LobbyEntry,
   RoomDetails,
-  RoomSummary,
 } from "../src/contract.js";
 import {
   GAME,
@@ -16,60 +15,61 @@ import {
   startRunner,
   stopRunner,
 } from "./fake-runner.js";
-import {
-  moderator,
-  newUser,
-  startSite,
-  stopSite,
-  type Visitor,
-} from "./site.js";
+import { Visitor, admin, startSite, stopSite } from "./site.js";
 
 await describe("lobbies", () => {
-  let host: Visitor;
-  let other: Visitor;
   let alice: Visitor;
   let bob: Visitor;
   let path: string;
 
-  const room = (visitor: Visitor = host): Promise<RoomDetails> =>
-    visitor.json("GET", path);
   const add = async (visitor: Visitor, yaml: string): Promise<number> =>
     (await visitor.send("POST", `${path}/entries`, { yaml })).status;
-  const ready = async (visitor: Visitor, isReady = true): Promise<number> =>
-    (await visitor.send("PUT", `${path}/ready`, { isReady })).status;
-  const generate = async (visitor: Visitor = host): Promise<number> =>
-    (await visitor.send("POST", `${path}/generation`)).status;
-  const entry = async (name: string): Promise<LobbyEntry> => {
-    const found: LobbyEntry | undefined = (await room()).lobby?.entries.find(
-      (one: LobbyEntry): boolean => one.name === name,
-    );
+  const entry = async (
+    name: string,
+    visitor: Visitor = admin,
+  ): Promise<LobbyEntry> => {
+    const found: LobbyEntry | undefined = (
+      await visitor.room()
+    ).lobby?.entries.find((one: LobbyEntry): boolean => one.name === name);
     assert.ok(found, `${name} is not in the lobby`);
     return found;
   };
+  const pathOf = async (name: string): Promise<string> =>
+    `${path}/entries/${String((await entry(name)).id)}`;
+  const ready = async (
+    visitor: Visitor,
+    name: string,
+    isReady = true,
+  ): Promise<number> =>
+    (await visitor.send("PUT", `${await pathOf(name)}/ready`, { isReady }))
+      .status;
+  const generate = async (visitor: Visitor = admin): Promise<number> =>
+    (await visitor.send("POST", `${path}/generation`)).status;
   /** The API asks the runner once a second. */
   const waitForState = async (state: string): Promise<RoomDetails> => {
     for (let tries = 0; tries < 50; tries += 1) {
-      const now: RoomDetails = await room();
+      const now: RoomDetails = await admin.room();
       if (now.state === state) return now;
       await wait(100);
     }
     throw new Error(`It never was ${state}.`);
   };
+  const open = (body: object = {}): Promise<Response> =>
+    admin.send("POST", "/rooms/lobby", {
+      name: "Lobby",
+      gamesPerPlayer: 2,
+      previous: "delete",
+      ...body,
+    });
 
   before(async (): Promise<void> => {
     await startSite({ runnerUrl: await startRunner() });
-    host = await moderator("Host");
-    other = await moderator("Other");
-    [alice] = await newUser("Alice");
-    [bob] = await newUser("Bob");
   });
 
   beforeEach(async (): Promise<void> => {
-    if (path) await host.send("DELETE", path);
-    const response: Response = await host.send("POST", "/rooms/lobby", {
-      name: "Lobby",
-      gamesPerPlayer: 2,
-    });
+    alice = new Visitor();
+    bob = new Visitor();
+    const response: Response = await open();
     assert.equal(response.status, 201);
     path = `/rooms/${((await response.json()) as { id: string }).id}`;
   });
@@ -79,17 +79,15 @@ await describe("lobbies", () => {
     stopRunner();
   });
 
-  void test("only moderators and admins open one", async () => {
-    const open = async (visitor: Visitor, games: number): Promise<number> =>
-      (
-        await visitor.send("POST", "/rooms/lobby", {
-          name: "x",
-          gamesPerPlayer: games,
-        })
-      ).status;
-    assert.equal(await open(alice, 1), 403);
-    assert.equal(await open(host, 0), 400);
-    assert.equal(await open(host, 11), 400);
+  void test("what the admin fills in is checked", async () => {
+    for (const body of [
+      { gamesPerPlayer: 0 },
+      { gamesPerPlayer: 11 },
+      { previous: "x" },
+      { name: " " },
+    ]) {
+      assert.equal((await open(body)).status, 400, JSON.stringify(body));
+    }
   });
 
   void test("the games can be listed, with their settings", async () => {
@@ -105,6 +103,30 @@ await describe("lobbies", () => {
     assert.equal(yaml, "name: Player");
   });
 
+  void test("a browser is remembered once it adds something", async () => {
+    await alice.room();
+    assert.equal(alice.cookies.size, 0);
+    const response: Response = await alice.send("POST", `${path}/entries`, {
+      yaml: "A",
+    });
+    const [cookie = ""]: string[] = response.headers.getSetCookie();
+    assert.match(cookie, /^archipelago-hint\.player=[\w-]{43};/);
+    for (const part of [/HttpOnly/, /; Secure/, /SameSite=Lax/]) {
+      assert.match(cookie, part);
+    }
+    // What the others see must not let them act as this browser.
+    const [value = ""]: string[] = [...alice.cookies.values()];
+    assert.ok(!JSON.stringify(await bob.room()).includes(value));
+    await add(alice, "B");
+    assert.deepEqual([...alice.cookies.values()], [value]);
+
+    const guess: Visitor = new Visitor();
+    guess.cookies.set("archipelago-hint.player", "");
+    await guess.send("POST", `${path}/entries`, { yaml: "C" });
+    assert.equal((await entry("C", new Visitor())).isOwn, false);
+    assert.equal((await entry("C", guess)).isOwn, true);
+  });
+
   void test("players add games up to the limit, with their own names", async () => {
     assert.equal(await add(alice, "bad"), 422);
     assert.equal(await add(alice, "A,B,C"), 409);
@@ -112,36 +134,44 @@ await describe("lobbies", () => {
     assert.equal(await add(alice, "C"), 409);
     assert.equal(await add(bob, "a"), 409);
     assert.equal(await add(bob, "P{number},P{number}"), 204);
-    const [mine]: RoomSummary[] = await alice.json("GET", "/rooms");
-    assert.equal(mine?.state, "lobby");
-    assert.deepEqual(mine.ownSlots, ["A", "B"]);
-    assert.equal(mine.playerCount, 4);
+    const { lobby }: RoomDetails = await alice.room();
+    assert.deepEqual(
+      lobby?.entries.map(({ isOwn }: LobbyEntry): boolean => isOwn),
+      [true, true, false, false],
+    );
   });
 
-  void test("only the owner and the room's moderators see settings", async () => {
+  void test("only their own browser and the admin change settings", async () => {
     await add(alice, "A");
-    const at = `${path}/entries/${String((await entry("A")).id)}`;
+    await add(bob, "B");
+    const at: string = await pathOf("A");
     const status = async (
       visitor: Visitor,
       method: string,
+      to: string = at,
       body?: object,
-    ): Promise<number> => (await visitor.send(method, at, body)).status;
-    for (const visitor of [bob, other]) {
+    ): Promise<number> => (await visitor.send(method, to, body)).status;
+    for (const visitor of [bob, new Visitor()]) {
       assert.equal(await status(visitor, "GET"), 403);
+      assert.equal(await status(visitor, "PUT", at, { yaml: "X" }), 403);
       assert.equal(await status(visitor, "DELETE"), 403);
+      assert.equal(await ready(visitor, "A"), 403);
     }
-    assert.equal(await status(host, "GET"), 200);
-    // Not even they change what someone else plays.
-    assert.equal(await status(host, "PUT", { yaml: "H" }), 403);
-    assert.doesNotMatch(JSON.stringify(await room(bob)), /yaml/);
-    assert.equal(await status(host, "DELETE"), 204);
+    assert.doesNotMatch(JSON.stringify(await bob.room()), /yaml|playerId/);
+    assert.equal(await status(alice, "GET"), 200);
+    assert.equal(await status(admin, "GET"), 200);
+    assert.equal(await status(admin, "PUT", at, { yaml: "Fixed" }), 204);
+    // They stay the player's.
+    assert.equal((await entry("Fixed", alice)).isOwn, true);
+    assert.equal(await ready(admin, "Fixed"), 204);
+    assert.equal(await status(admin, "DELETE"), 204);
     assert.equal(await status(alice, "GET"), 404);
   });
 
   void test("changed settings are no longer ready", async () => {
     await add(alice, "A");
     await add(bob, "B");
-    await ready(alice);
+    await ready(alice, "A");
     const { id, isReady }: LobbyEntry = await entry("A");
     assert.equal(isReady, true);
     assert.equal((await entry("B")).isReady, false);
@@ -154,32 +184,51 @@ await describe("lobbies", () => {
     assert.equal((await entry("a")).isReady, false);
   });
 
+  void test("nobody can keep the website busy with checks", async () => {
+    const statuses: number[] = [];
+    for (let index = 0; index < 41; index += 1) {
+      statuses.push(await add(alice, "bad"));
+    }
+    assert.equal(statuses[39], 422);
+    assert.equal(statuses[40], 429);
+    // Without cookies it is still the same address, others can go on.
+    alice.cookies.clear();
+    assert.equal(await add(alice, "A"), 429);
+    assert.equal(await add(bob, "B"), 204);
+  });
+
   void test("a game is made once everyone is ready", async () => {
     assert.equal(await generate(), 409);
     await add(bob, "B");
     await add(alice, "A");
-    await ready(alice);
+    await ready(alice, "A");
     assert.equal(await generate(), 409);
-    await ready(bob);
-    assert.equal(await generate(alice), 403);
-    assert.equal(await generate(other), 403);
+    await ready(bob, "B");
+    assert.equal(await generate(alice), 401);
     assert.equal(await generate(), 202);
     assert.deepEqual(generated.at(-1), ["B", "A"]);
-    assert.equal((await room()).state, "generating");
+    assert.equal((await alice.room()).state, "generating");
     assert.equal(await generate(), 409);
     assert.equal(await add(alice, "C"), 409);
-    assert.equal(await ready(alice, false), 409);
-    const { id } = await entry("A");
-    const at = `${path}/entries/${String(id)}`;
+    assert.equal(await ready(alice, "A", false), 409);
+    const at: string = await pathOf("A");
     assert.equal((await alice.send("DELETE", at)).status, 409);
 
     generations.set(path.split("/")[2] ?? "", { state: "done", game: GAME });
     const made: RoomDetails = await waitForState("sleeping");
     assert.equal(made.lobby, null);
-    assert.deepEqual(
-      made.players.map(({ account }) => account?.username),
-      ["Bob", "Alice"],
-    );
+    // The slots are in the order in which they were added.
+    for (const [visitor, own] of [
+      [bob, [true, false]],
+      [alice, [false, true]],
+      [new Visitor(), [false, false]],
+    ] as const) {
+      const { players }: RoomDetails = await visitor.room();
+      assert.deepEqual(
+        players.map(({ isOwn }): boolean => isOwn),
+        own,
+      );
+    }
     assert.equal(generations.size, 0);
   });
 
@@ -189,14 +238,14 @@ await describe("lobbies", () => {
       ["POST", "/command", { command: "/help" }],
       ["POST", "/backups", undefined],
     ] as const) {
-      const { status } = await host.send(method, `${path}${part}`, body);
+      const { status } = await admin.send(method, `${path}${part}`, body);
       assert.equal(status, 409, part);
     }
   });
 
   void test("the lobby opens again when it fails", async () => {
     await add(alice, "A");
-    await ready(alice);
+    await ready(alice, "A");
     await generate();
     generations.set(path.split("/")[2] ?? "", {
       state: "failed",
@@ -206,7 +255,7 @@ await describe("lobbies", () => {
     const { lobby }: RoomDetails = await waitForState("lobby");
     assert.equal(lobby?.problem, "Impossible.");
     assert.equal(lobby.log, "Filling");
-    assert.equal((await room(alice)).lobby?.log, null);
+    assert.equal((await alice.room()).lobby?.log, null);
     assert.equal(lobby.entries.length, 1);
 
     // Such as after the runner restarted.
@@ -216,18 +265,28 @@ await describe("lobbies", () => {
     assert.match(again.lobby?.problem ?? "", /interrupted/);
   });
 
-  void test("a moderator can stop it, and try again", async () => {
+  void test("the admin can stop it, and try again", async () => {
     await add(alice, "A");
-    await ready(alice);
+    await ready(alice, "A");
     await generate();
-    assert.equal(
-      (await alice.send("DELETE", `${path}/generation`)).status,
-      403,
-    );
-    assert.equal((await host.send("DELETE", `${path}/generation`)).status, 204);
-    assert.match((await room()).lobby?.problem ?? "", /stopped it/);
+    const at = `${path}/generation`;
+    assert.equal((await alice.send("DELETE", at)).status, 401);
+    assert.equal((await admin.send("DELETE", at)).status, 204);
+    assert.match((await admin.room()).lobby?.problem ?? "", /stopped it/);
     assert.equal(await generate(), 202);
     await wait(1200);
-    assert.equal((await room()).state, "generating");
+    assert.equal((await admin.room()).state, "generating");
+  });
+
+  void test("other websites can't add settings for someone", async () => {
+    for (const origin of ["https://evil.example", null]) {
+      const { status } = await alice.send(
+        "POST",
+        `${path}/entries`,
+        { yaml: "A" },
+        origin,
+      );
+      assert.equal(status, 403);
+    }
   });
 });

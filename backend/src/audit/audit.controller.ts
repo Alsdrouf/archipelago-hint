@@ -1,7 +1,6 @@
 import { Controller, Get, Header, Inject, Query } from "@nestjs/common";
 import * as z from "zod";
 
-import { AllowRoles } from "../auth/session.guard.js";
 import {
   AUDIT_KINDS,
   type AuditKind,
@@ -16,7 +15,6 @@ const listQuery = pageQuery.extend({
 });
 
 @Controller("audit")
-@AllowRoles("admin")
 export class AuditController {
   constructor(@Inject(AuditService) private readonly audit: AuditService) {}
 

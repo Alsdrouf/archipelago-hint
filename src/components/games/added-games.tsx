@@ -2,10 +2,9 @@
 
 import {
   GAME_BYTES_MAX,
-  NOTE_MAX,
   type Apworld,
-  type ApworldDecision,
   type ApworldState,
+  type NewApworld,
 } from "@api/contract";
 import {
   Alert,
@@ -18,137 +17,42 @@ import {
   Stack,
   Table,
   Text,
-  Textarea,
   Title,
 } from "@mantine/core";
-import { useState, type ChangeEvent, type ReactElement } from "react";
+import dynamic from "next/dynamic";
+import { useState, type ReactElement } from "react";
 
-import { ConfirmModal, type Confirmation } from "@/components/confirm-modal";
+import { ConfirmModal } from "@/components/confirm-modal";
 import { callApi, errorMessage } from "@/lib/api";
 import { formatBytes, formatTime } from "@/lib/format";
 import type { ApiData } from "@/lib/use-api";
 
+const ReviewModal = dynamic(() =>
+  import("@/components/games/review-modal").then(
+    ({ ReviewModal }) => ReviewModal,
+  ),
+);
+
 const STATES: Record<ApworldState, { label: string; color: string }> = {
-  pending: { label: "Waiting for an admin", color: "yellow" },
+  pending: { label: "Waiting", color: "yellow" },
   approved: { label: "Ready", color: "green" },
-  rejected: { label: "Refused", color: "red" },
+  refused: { label: "Refused", color: "red" },
 };
-
-type Action = "approve" | "refuse" | "remove";
-
-function describe(action: Action, apworld: Apworld): Confirmation {
-  const name: string = apworld.game ?? apworld.fileName;
-  switch (action) {
-    case "approve":
-      return {
-        title: `Approve ${name}?`,
-        text: "It is a program. Here it runs without internet, away from the website, but players run it on their own computers too. Only approve it if you trust where it comes from.",
-        button: "Approve",
-        isRisky: false,
-      };
-    case "refuse":
-      return {
-        title: `Refuse ${name}?`,
-        text: "The file is deleted. The person who sent it sees your answer.",
-        button: "Refuse",
-        isRisky: true,
-      };
-    case "remove":
-      return {
-        title: `Remove ${name}?`,
-        text:
-          apworld.state === "approved"
-            ? "New games can't be made with it anymore. Rooms that already have their game go on."
-            : "It is taken off this list.",
-        button: "Remove",
-        isRisky: true,
-      };
-  }
-}
-
-type AskedAction = { action: Action; apworld: Apworld };
-
-function ActionModal({
-  asked: { action, apworld },
-  onClose,
-}: {
-  asked: AskedAction;
-  onClose: (isDone: boolean) => void;
-}): ReactElement {
-  const [note, setNote] = useState<string>("");
-  const path = `/apworlds/${apworld.id}`;
-  return (
-    <ConfirmModal
-      confirmation={describe(action, apworld)}
-      onConfirm={async (): Promise<void> => {
-        if (action === "remove") {
-          await callApi("DELETE", path);
-          return;
-        }
-        const body: ApworldDecision = {
-          isApproved: action === "approve",
-          ...(note.trim() !== "" && { note: note.trim() }),
-        };
-        await callApi("POST", `${path}/decision`, { body });
-      }}
-      onClose={onClose}
-    >
-      {action === "approve" && (
-        <>
-          {apworld.requirements.length > 0 && (
-            <Alert color="yellow" title="It asks for more Python packages">
-              {apworld.requirements.join(", ")}. This website doesn&apos;t add
-              them, so it only works if Archipelago already has them.
-            </Alert>
-          )}
-          <Text size="sm" c="dimmed">
-            It is tried right away, which can take a minute.
-          </Text>
-        </>
-      )}
-      {action === "refuse" && (
-        <Textarea
-          label="Why"
-          description="Optional"
-          maxLength={NOTE_MAX}
-          autosize
-          minRows={2}
-          value={note}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>): void =>
-            setNote(event.currentTarget.value)
-          }
-        />
-      )}
-    </ConfirmModal>
-  );
-}
 
 function ApworldRow({
   apworld,
   isAdmin,
-  onAsk,
+  onReview,
+  onRemove,
 }: {
   apworld: Apworld;
   isAdmin: boolean;
-  onAsk: (asked: AskedAction) => void;
+  onReview: (apworld: Apworld) => void;
+  onRemove: (apworld: Apworld) => void;
 }): ReactElement {
-  const { id, game, fileName, version, state, note, problem } = apworld;
+  const { id, state, game, fileName, version, requirements } = apworld;
+  const reason: string | null = apworld.problem ?? apworld.note;
   const name: string = game ?? fileName;
-  const button = (
-    action: Action,
-    label: string,
-    color?: string,
-  ): ReactElement => (
-    <Button
-      size="compact-sm"
-      variant={action === "approve" ? "filled" : "subtle"}
-      {...(color !== undefined && { color })}
-      aria-label={`${label} ${name}`}
-      onClick={(): void => onAsk({ action, apworld })}
-    >
-      {label}
-    </Button>
-  );
   const details: string = [
     ...(game === null ? [] : [fileName]),
     ...(version === null ? [] : [`version ${version}`]),
@@ -165,18 +69,26 @@ function ApworldRow({
         </Text>
       </Table.Td>
       <Table.Td>
-        <Text size="sm">
-          {apworld.isOwn ? "You" : (apworld.uploader ?? "Deleted account")}
-        </Text>
-        <Text size="xs" c="dimmed">
-          {formatTime(apworld.createdAt)}
-        </Text>
+        <Text size="sm">{formatTime(apworld.createdAt)}</Text>
+        {(isAdmin ? !apworld.isOwn : apworld.isOwn) && (
+          <Text size="xs" c="dimmed">
+            {isAdmin ? "By a player" : "By you"}
+          </Text>
+        )}
       </Table.Td>
       <Table.Td maw={260}>
-        <Badge variant="light" color={problem ? "red" : STATES[state].color}>
-          {problem ? "Doesn't work" : STATES[state].label}
+        <Badge
+          variant="light"
+          color={apworld.problem ? "red" : STATES[state].color}
+        >
+          {apworld.problem ? "Doesn't work" : STATES[state].label}
         </Badge>
-        {(problem ?? note) !== null && (
+        {state === "pending" && !isAdmin && (
+          <Text size="xs" c="dimmed" mt={4}>
+            The admin has to approve it first.
+          </Text>
+        )}
+        {reason !== null && (
           <Text
             size="xs"
             c="dimmed"
@@ -184,13 +96,19 @@ function ApworldRow({
             lineClamp={4}
             style={{ overflowWrap: "anywhere" }}
           >
-            {problem ?? note}
+            {reason}
+          </Text>
+        )}
+        {isAdmin && state === "approved" && requirements.length > 0 && (
+          <Text size="xs" c="dimmed" mt={4}>
+            It asks for {requirements.join(", ")}, which this website
+            doesn&apos;t add.
           </Text>
         )}
       </Table.Td>
       <Table.Td>
         <Group gap="xs" justify="flex-end" wrap="nowrap">
-          {state !== "rejected" && (
+          {state === "approved" && (
             <Button
               component="a"
               size="compact-sm"
@@ -202,21 +120,33 @@ function ApworldRow({
               Download
             </Button>
           )}
-          {isAdmin && state === "pending" && (
-            <>
-              {button("approve", "Approve")}
-              {button("refuse", "Refuse", "red")}
-            </>
+          {state === "pending" && isAdmin && (
+            <Button
+              size="compact-sm"
+              aria-label={`Review ${name}`}
+              onClick={(): void => onReview(apworld)}
+            >
+              Review
+            </Button>
           )}
-          {(isAdmin ? state !== "pending" : state !== "approved") &&
-            button("remove", "Remove", "gray")}
+          {(isAdmin ? state !== "pending" : state !== "approved") && (
+            <Button
+              size="compact-sm"
+              variant="subtle"
+              color="gray"
+              aria-label={`Remove ${name}`}
+              onClick={(): void => onRemove(apworld)}
+            >
+              Remove
+            </Button>
+          )}
         </Group>
       </Table.Td>
     </Table.Tr>
   );
 }
 
-/** The .apworld files that people added, and those that wait. */
+/** The .apworld files that people sent. The admin approves them. */
 export function AddedGames({
   isAdmin,
   list: { data: apworlds, error, reload },
@@ -224,9 +154,15 @@ export function AddedGames({
   isAdmin: boolean;
   list: ApiData<Apworld[]>;
 }): ReactElement {
-  const [asked, setAsked] = useState<AskedAction | null>(null);
-  const [sending, setSending] = useState<boolean>(false);
+  const [isSending, setSending] = useState<boolean>(false);
+  /** The id of the one that the admin looks at. */
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<Apworld | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+
+  const reviewed: Apworld | undefined = apworlds?.find(
+    ({ id }: Apworld): boolean => id === reviewing,
+  );
 
   async function send(file: File | null): Promise<void> {
     if (file === null) return;
@@ -237,7 +173,11 @@ export function AddedGames({
     setSending(true);
     setProblem(null);
     try {
-      await callApi("POST", "/apworlds", { file });
+      const { id } = (await callApi("POST", "/apworlds", {
+        file,
+      })) as NewApworld;
+      // Opens once the list has it.
+      if (isAdmin) setReviewing(id);
     } catch (failure: unknown) {
       setProblem(errorMessage(failure));
     } finally {
@@ -256,9 +196,9 @@ export function AddedGames({
             </Title>
             <Text size="sm" c="dimmed">
               Games that Archipelago doesn&apos;t have itself, from .apworld
-              files.{" "}
-              {!isAdmin && "An admin looks at a file before it is used. "}
-              Download the ones that you play for your own Archipelago.
+              files. Download the ones that you play for your own Archipelago.
+              {!isAdmin &&
+                " You can send one too, and the admin looks at it first."}
             </Text>
           </Stack>
           <FileButton
@@ -266,7 +206,7 @@ export function AddedGames({
             onChange={(file: File | null): void => void send(file)}
           >
             {(props: { onClick: () => void }): ReactElement => (
-              <Button {...props} size="sm" loading={sending}>
+              <Button {...props} size="sm" loading={isSending}>
                 Add a game
               </Button>
             )}
@@ -280,7 +220,7 @@ export function AddedGames({
         )}
         {apworlds?.length === 0 && (
           <Text size="sm" c="dimmed" py="xl" ta="center">
-            Nobody added a game yet.
+            No games were added yet.
           </Text>
         )}
         {apworlds !== null && apworlds.length > 0 && (
@@ -289,7 +229,7 @@ export function AddedGames({
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Game</Table.Th>
-                  <Table.Th>Added by</Table.Th>
+                  <Table.Th>Added</Table.Th>
                   <Table.Th>State</Table.Th>
                   <Table.Th aria-label="Actions" />
                 </Table.Tr>
@@ -300,7 +240,8 @@ export function AddedGames({
                     key={apworld.id}
                     apworld={apworld}
                     isAdmin={isAdmin}
-                    onAsk={setAsked}
+                    onReview={({ id }: Apworld): void => setReviewing(id)}
+                    onRemove={setRemoving}
                   />
                 ))}
               </Table.Tbody>
@@ -308,13 +249,37 @@ export function AddedGames({
           </Table.ScrollContainer>
         )}
       </Stack>
-      {asked !== null && (
-        <ActionModal
-          asked={asked}
+      {isAdmin && reviewed?.state === "pending" && (
+        <ReviewModal
+          apworld={reviewed}
+          previous={
+            apworlds?.find(
+              ({ fileName, state }: Apworld): boolean =>
+                fileName === reviewed.fileName && state === "approved",
+            ) ?? null
+          }
           onClose={(isDone: boolean): void => {
-            setAsked(null);
+            setReviewing(null);
             if (isDone) reload();
           }}
+        />
+      )}
+      {removing !== null && (
+        <ConfirmModal
+          confirmation={{
+            title: `Remove ${removing.game ?? removing.fileName}?`,
+            text:
+              removing.state === "approved"
+                ? "New games can't be made with it anymore. Rooms that already have their game go on."
+                : "It is taken off this list.",
+            button: "Remove",
+            isRisky: true,
+          }}
+          onConfirm={async (): Promise<void> => {
+            await callApi("DELETE", `/apworlds/${removing.id}`);
+            reload();
+          }}
+          onClose={(): void => setRemoving(null)}
         />
       )}
     </Paper>

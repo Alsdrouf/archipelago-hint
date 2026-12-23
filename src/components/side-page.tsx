@@ -3,12 +3,8 @@ import type { ReactElement, ReactNode } from "react";
 
 import { TopBar } from "@/components/top-bar";
 
-/** Around the pages that need an account. The API checks the rights itself. */
-export function AccountPage({
-  children,
-}: {
-  children: ReactNode;
-}): ReactElement {
+/** Around the pages next to the hints. The API checks the rights itself. */
+export function SidePage({ children }: { children: ReactNode }): ReactElement {
   return (
     <main>
       <TopBar />

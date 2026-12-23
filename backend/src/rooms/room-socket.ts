@@ -13,23 +13,20 @@ const PASSED_HEADERS: readonly string[] = [
 ];
 
 /**
- * Lets the pages of this website reach a room through the website's own
+ * Lets the pages of this website reach the room through the website's own
  * address, as browsers don't allow unencrypted connections from encrypted pages.
  * It goes to the same place as a game client, so it allows nothing more.
  */
 export function serveRoomSockets(
   server: Server,
-  { rooms: { addresses, gatewayHost } }: Config,
+  { rooms: { address, gatewayHost } }: Config,
 ): void {
+  const { port } = address;
   server.on(
     "upgrade",
     (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
       socket.on("error", (): void => void socket.destroy());
-      const match: RegExpExecArray | null = /^\/api\/socket\/(\d{1,5})$/.exec(
-        request.url ?? "",
-      );
-      const port = Number(match?.[1]);
-      if (!match || port < addresses.firstPort || port > addresses.lastPort) {
+      if (request.url !== "/api/socket") {
         socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
         return;
       }

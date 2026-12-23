@@ -2,6 +2,7 @@
 
 import type {
   AuditAction,
+  AuditActor,
   AuditEntry,
   AuditKind,
   AuditResponse,
@@ -9,26 +10,18 @@ import type {
 import { Paper, Select, Stack, Table, Text, Title } from "@mantine/core";
 import { useState, type ReactElement } from "react";
 
-import { AccountGate } from "@/components/account-gate";
+import { AdminGate } from "@/components/admin-gate";
 import { SearchedTable } from "@/components/admin/searched-table";
 import { Breadcrumb } from "@/components/breadcrumb";
 import { formatTime } from "@/lib/format";
 
 const KINDS: { value: AuditKind; label: string }[] = [
-  { value: "accounts", label: "Accounts" },
   { value: "rooms", label: "Rooms" },
+  { value: "players", label: "Players" },
   { value: "games", label: "Games and ROMs" },
 ];
 
 const ACTIONS: Record<AuditAction, string> = {
-  "account.create": "Account created",
-  "account.rename": "Username changed",
-  "account.role": "Role changed",
-  "account.block": "Account blocked",
-  "account.unblock": "Account unblocked",
-  "account.reset-password": "Password reset",
-  "account.two-factor-off": "Two-step sign-in turned off",
-  "account.delete": "Account deleted",
   "room.create": "Room created",
   "room.import": "Room created from a file",
   "room.change": "Room changed",
@@ -40,15 +33,22 @@ const ACTIONS: Record<AuditAction, string> = {
   "room.command": "Console command",
   "room.back-up": "Backup made",
   "room.restore": "Backup restored",
-  "room.add-moderator": "Room moderator added",
-  "room.remove-moderator": "Room moderator removed",
+  "room.open": "Kept room opened",
   "room.delete": "Room deleted",
+  "player.add": "Settings added",
+  "player.change": "Settings changed",
+  "player.remove": "Settings removed",
   "apworld.add": "Game file sent",
   "apworld.approve": "Game file approved",
-  "apworld.reject": "Game file rejected",
+  "apworld.refuse": "Game file refused",
   "apworld.remove": "Game file removed",
   "rom.add": "ROM added",
   "rom.remove": "ROM removed",
+};
+
+const ACTORS: Record<AuditActor, string> = {
+  admin: "Admin",
+  player: "Player",
 };
 
 const WRAPPED = { overflowWrap: "anywhere" } as const;
@@ -60,7 +60,7 @@ function AuditRow({ entry }: { entry: AuditEntry }): ReactElement {
       <Table.Td style={{ whiteSpace: "nowrap" }}>
         {formatTime(createdAt)}
       </Table.Td>
-      <Table.Td style={WRAPPED}>{actor}</Table.Td>
+      <Table.Td>{ACTORS[actor]}</Table.Td>
       <Table.Td>{ACTIONS[action]}</Table.Td>
       <Table.Td style={WRAPPED}>
         {target}
@@ -80,7 +80,7 @@ function AuditTable(): ReactElement {
     <SearchedTable<AuditResponse>
       path="/audit"
       nouns={["entry", "entries"]}
-      placeholder="Search by user, room, game or detail"
+      placeholder="Search by player, room, game or detail"
       minWidth={640}
       filter={{
         name: "kind",
@@ -114,7 +114,7 @@ function AuditTable(): ReactElement {
   );
 }
 
-/** Who did what on this website, for admins. */
+/** What happened on this website, for the admin. */
 export function AuditPanel(): ReactElement {
   return (
     <Stack>
@@ -123,15 +123,13 @@ export function AuditPanel(): ReactElement {
         Admin log
       </Title>
       <Text c="dimmed">
-        What people did with accounts, rooms and games in the last 180 days.
+        What you and the players did with rooms and games in the last 180 days.
       </Text>
-      <AccountGate adminOnly>
-        {(): ReactElement => (
-          <Paper withBorder p="lg">
-            <AuditTable />
-          </Paper>
-        )}
-      </AccountGate>
+      <AdminGate>
+        <Paper withBorder p="lg">
+          <AuditTable />
+        </Paper>
+      </AdminGate>
     </Stack>
   );
 }

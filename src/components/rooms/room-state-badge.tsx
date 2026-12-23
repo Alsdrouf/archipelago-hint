@@ -28,7 +28,7 @@ const LOOKS: Record<RoomState, Look> = {
   stopped: {
     label: "Stopped",
     color: "gray",
-    explanation: "Someone who manages it has to start it.",
+    explanation: "The admin has to start it.",
   },
   crashed: {
     label: "Crashed",

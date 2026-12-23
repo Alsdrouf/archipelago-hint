@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
 
+import {
+  DEFAULT_TAB,
+  findTab,
+  LOGIN_PATH,
+  type RoomTab,
+} from "@/lib/room-paths";
+
 /** Browsers limit how often the address may change, so typing is grouped. */
 const WRITE_DELAY_MS: number = 300;
 
@@ -28,10 +35,28 @@ function writeSettings(): void {
   }
 }
 
-/** Opens another path with the same settings, without loading a page. */
-export function openPath(path: string): void {
+/** The address of another page, with the same settings. For opening it right away. */
+export function keepSettings(path: string): string {
+  // Changing the address while the other page opens would stop that.
   clearTimeout(timer);
-  window.history.pushState(null, "", getAddress(path));
+  return getAddress(path);
+}
+
+const TAB_AFTER_LOGIN: string = "to";
+
+/** The address of the login page, which opens this tab afterwards. */
+export function getLoginAddress(tab: RoomTab): string {
+  settings.set(TAB_AFTER_LOGIN, tab === DEFAULT_TAB ? null : tab);
+  return keepSettings(LOGIN_PATH);
+}
+
+/** The address of the tab to open after logging in. */
+export function getAddressAfterLogin(): string {
+  const tab: string | null = new URLSearchParams(window.location.search).get(
+    TAB_AFTER_LOGIN,
+  );
+  settings.set(TAB_AFTER_LOGIN, null);
+  return keepSettings(`/${findTab(`/${tab ?? ""}`) ?? DEFAULT_TAB}`);
 }
 
 /**

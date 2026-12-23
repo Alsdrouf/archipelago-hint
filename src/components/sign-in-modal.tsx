@@ -1,6 +1,6 @@
 "use client";
 
-import type { SignInProvider, SignInResponse } from "@api/contract";
+import type { SignInResponse } from "@api/contract";
 import {
   Alert,
   Anchor,
@@ -9,37 +9,15 @@ import {
   Divider,
   Modal,
   Stack,
-  Tabs,
   Text,
 } from "@mantine/core";
 import { useState, type ChangeEvent, type ReactElement } from "react";
 
-import {
-  CODE,
-  NEW_PASSWORD,
-  NEW_USERNAME,
-  PASSWORD,
-  required,
-} from "@/components/account-fields";
+import { CODE, PASSWORD, required } from "@/components/account-fields";
 import { AccountForm, type AccountField } from "@/components/account-form";
-import { useAccount } from "@/lib/account-store";
 import { callApi, errorMessage } from "@/lib/api";
 import { canUsePasskeys, signInWithPasskey } from "@/lib/passkeys";
-import { PROVIDER_NAMES, signInWith } from "@/lib/providers";
-
-const SIGN_IN_FIELDS: readonly AccountField<"username" | "password">[] = [
-  {
-    name: "username",
-    label: "Username",
-    autoComplete: "username",
-    validate: required("Enter your username."),
-  },
-  PASSWORD,
-];
-
-const SIGN_UP_FIELDS: readonly AccountField<
-  "username" | "next" | "repeated"
->[] = [NEW_USERNAME, ...(NEW_PASSWORD as typeof SIGN_UP_FIELDS)];
+import { useSite } from "@/lib/site-store";
 
 const BACKUP_CODE: AccountField<"code"> = {
   name: "code",
@@ -51,64 +29,41 @@ const BACKUP_CODE: AccountField<"code"> = {
 
 type StepProps = { onDone: () => Promise<void> };
 
-/** The ways that need no password. */
-function OtherWays({ onDone }: StepProps): ReactElement | null {
-  const { providers, hasPasskeys } = useAccount(({ signIn }) => signIn);
-  const [busy, setBusy] = useState<SignInProvider | "passkey" | null>(null);
+function PasskeyButton({ onDone }: StepProps): ReactElement | null {
+  const { hasPasskeys } = useSite();
+  const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const showsPasskeys: boolean = hasPasskeys && canUsePasskeys();
-  if (providers.length === 0 && !showsPasskeys) return null;
+  if (!hasPasskeys || !canUsePasskeys()) return null;
 
-  async function run(
-    way: SignInProvider | "passkey",
-    action: () => Promise<void>,
-  ): Promise<void> {
-    setBusy(way);
+  async function signIn(): Promise<void> {
+    setBusy(true);
     setError(null);
     try {
-      await action();
+      await signInWithPasskey();
+      await onDone();
     } catch (failure: unknown) {
       setError(errorMessage(failure));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
   return (
     <Stack gap="xs" mt="md">
       <Divider label="or" />
-      {providers.map((provider: SignInProvider): ReactElement => (
-        <Button
-          key={provider}
-          variant="default"
-          loading={busy === provider}
-          disabled={busy !== null}
-          onClick={(): void => void run(provider, () => signInWith(provider))}
-        >
-          Continue with {PROVIDER_NAMES[provider]}
-        </Button>
-      ))}
-      {showsPasskeys && (
-        <Button
-          variant="default"
-          loading={busy === "passkey"}
-          disabled={busy !== null}
-          onClick={(): void =>
-            void run("passkey", async (): Promise<void> => {
-              await signInWithPasskey();
-              await onDone();
-            })
-          }
-        >
-          Use a passkey
-        </Button>
-      )}
+      <Button
+        variant="default"
+        loading={busy}
+        onClick={(): void => void signIn()}
+      >
+        Use a passkey
+      </Button>
       {error !== null && <Alert color="red">{error}</Alert>}
     </Stack>
   );
 }
 
-/** After the password, for accounts with two-step sign-in. */
+/** After the password, with two-step sign-in. */
 function CodeStep({
   onDone,
   onBack,
@@ -160,7 +115,7 @@ function CodeStep({
         Back to the password
       </Anchor>
       <Text size="xs" c="dimmed">
-        Lost both? Ask an admin of this site to turn it off for you.
+        Lost both? The README says how to start over, on the server itself.
       </Text>
     </AccountForm>
   );
@@ -170,7 +125,7 @@ function SignInSteps({ onClose }: { onClose: () => void }): ReactElement {
   const [needsCode, setNeedsCode] = useState<boolean>(false);
 
   async function finish(): Promise<void> {
-    await useAccount.getState().refresh();
+    await useSite.getState().refresh();
     onClose();
   }
 
@@ -181,44 +136,25 @@ function SignInSteps({ onClose }: { onClose: () => void }): ReactElement {
   }
   return (
     <>
-      <Tabs defaultValue="in" keepMounted={false}>
-        <Tabs.List grow mb="md">
-          <Tabs.Tab value="in">Sign in</Tabs.Tab>
-          <Tabs.Tab value="up">Create an account</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="in">
-          <AccountForm
-            fields={SIGN_IN_FIELDS}
-            submitLabel="Sign in"
-            onSubmit={async ({ username, password }): Promise<void> => {
-              const { twoFactorRedirect } = (await callApi(
-                "POST",
-                "/auth/sign-in/username",
-                { body: { username, password } },
-              )) as SignInResponse;
-              if (twoFactorRedirect) setNeedsCode(true);
-              else await finish();
-            }}
-          >
-            <Text size="xs" c="dimmed">
-              Forgot your password? Ask an admin of this site to reset it.
-            </Text>
-          </AccountForm>
-        </Tabs.Panel>
-        <Tabs.Panel value="up">
-          <AccountForm
-            fields={SIGN_UP_FIELDS}
-            submitLabel="Create account"
-            onSubmit={async ({ username, next }): Promise<void> => {
-              await callApi("POST", "/auth/sign-up/email", {
-                body: { username, password: next },
-              });
-              await finish();
-            }}
-          />
-        </Tabs.Panel>
-      </Tabs>
-      <OtherWays onDone={finish} />
+      <AccountForm
+        fields={[PASSWORD]}
+        submitLabel="Sign in"
+        onSubmit={async ({ password }): Promise<void> => {
+          const { twoFactorRedirect } = (await callApi(
+            "POST",
+            "/auth/sign-in/username",
+            { body: { password } },
+          )) as SignInResponse;
+          if (twoFactorRedirect) setNeedsCode(true);
+          else await finish();
+        }}
+      >
+        <Text size="xs" c="dimmed">
+          Only for whoever runs this website. Players don&apos;t need to sign
+          in.
+        </Text>
+      </AccountForm>
+      <PasskeyButton onDone={finish} />
     </>
   );
 }
@@ -231,7 +167,7 @@ export function SignInModal({
   onClose: () => void;
 }): ReactElement {
   return (
-    <Modal opened={opened} onClose={onClose} title="Your account">
+    <Modal opened={opened} onClose={onClose} title="Admin sign-in">
       <SignInSteps onClose={onClose} />
     </Modal>
   );

@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import * as z from "zod";
 
+import { FINDING_KINDS, type ApworldReport } from "../contract.js";
 import type { RunnerConfig } from "./config.js";
 import { readAnswer } from "./answer.js";
 import type { Library } from "./library.js";
@@ -16,12 +17,34 @@ import { FileTooLargeError, type RoomFiles } from "./room-files.js";
 const FOLDER = "uploads";
 const TIMEOUT_MS = 60_000;
 
+const apworldReport: z.ZodType<ApworldReport> = z.object({
+  findings: z.array(
+    z.object({
+      kind: z.enum(FINDING_KINDS),
+      count: z.number(),
+      places: z.array(
+        z.object({
+          file: z.string(),
+          line: z.number().nullable(),
+          code: z.string(),
+          isImmediate: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  addresses: z.array(z.string()),
+  fileCount: z.number(),
+  codeFileCount: z.number(),
+  codeLineCount: z.number(),
+  checksum: z.string(),
+});
 const apworldInfo: z.ZodType<ApworldInfo> = z.object({
   module: z.string().regex(/^[a-z]\w{0,60}$/),
   game: z.string().nullable(),
   version: z.string().nullable(),
   requirements: z.array(z.string()),
   size: z.number(),
+  report: apworldReport,
 });
 const identified = z.object({
   roms: z.array(z.object({ id: z.string(), name: z.string() })).min(1),
@@ -69,7 +92,7 @@ export class Uploads {
     });
   }
 
-  /** Keeps an .apworld until an admin decides. Nothing in it runs until then. */
+  /** Keeps an .apworld until the admin decides. Nothing in it runs until then. */
   async addWorld(id: string, content: Readable): Promise<ApworldInfo> {
     await this.receive(id, content);
     try {
@@ -84,12 +107,12 @@ export class Uploads {
     }
   }
 
-  path(id: string): string {
-    return this.files.path(FOLDER, id, "file");
-  }
-
   open(id: string): ReturnType<RoomFiles["openFile"]> {
     return this.files.openFile(FOLDER, id, "file");
+  }
+
+  path(id: string): string {
+    return this.files.path(FOLDER, id, "file");
   }
 
   async remove(id: string): Promise<void> {

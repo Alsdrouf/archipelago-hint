@@ -38,6 +38,10 @@ const nextConfig: NextConfig = {
     proxyTimeout: 130_000,
     optimizePackageImports: ["@mantine/core", "@mantine/hooks"],
   },
+  redirects: () => [
+    // The login page goes on to the hints for those who are remembered.
+    { source: "/", destination: "/login", permanent: false },
+  ],
   headers: () => [
     {
       source: "/:path*",

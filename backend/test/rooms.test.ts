@@ -1,51 +1,66 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import type { RoomDetails, RoomSummary } from "../src/contract.js";
-import { GAME, running, startRunner, stopRunner } from "./fake-runner.js";
+import type {
+  CurrentRoomResponse,
+  RoomDetails,
+  RoomSummary,
+} from "../src/contract.js";
 import {
+  GAME,
+  generations,
+  running,
+  startRunner,
+  stopRunner,
+} from "./fake-runner.js";
+import {
+  Visitor,
   admin,
   apiUrl,
   config,
-  moderator,
-  newUser,
+  onDatabase,
   startSite,
   stopSite,
-  type Visitor,
 } from "./site.js";
 
-const asGateway = (
-  path: string,
-  body: object,
-  secret: string,
-): Promise<Response> =>
-  fetch(`${apiUrl()}/internal/rooms/${path}`, {
+const { secret } = config.rooms;
+
+const asGateway = (path: string, given: string = secret): Promise<Response> =>
+  fetch(`${apiUrl()}/internal/room/${path}`, {
     method: "POST",
-    headers: {
-      authorization: `Bearer ${secret}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(body),
+    headers: { authorization: `Bearer ${given}` },
   });
 
-async function createRoom(visitor: Visitor, name: string): Promise<string> {
-  const response: Response = await visitor.send("POST", `/rooms?name=${name}`);
+async function importRoom(
+  name: string,
+  previous: "keep" | "delete" = "keep",
+): Promise<string> {
+  const response: Response = await admin.send(
+    "POST",
+    `/rooms?name=${name}&previous=${previous}`,
+  );
   assert.equal(response.status, 201);
   return ((await response.json()) as { id: string }).id;
 }
 
+const send = async (
+  visitor: Visitor,
+  method: string,
+  path: string,
+  body?: object,
+): Promise<number> => (await visitor.send(method, path, body)).status;
+
 await describe("rooms", () => {
-  let host: Visitor;
-  let other: Visitor;
-  let player: Visitor;
+  const player: Visitor = new Visitor();
   let id: string;
+
+  const list = async (): Promise<string[]> =>
+    (await admin.json<RoomSummary[]>("GET", "/rooms")).map(
+      ({ name, isCurrent }): string => (isCurrent ? `[${name}]` : name),
+    );
 
   before(async (): Promise<void> => {
     await startSite({ runnerUrl: await startRunner() });
-    host = await moderator("Host");
-    other = await moderator("Other");
-    [player] = await newUser("Player");
-    id = await createRoom(host, "First");
   });
 
   after(async (): Promise<void> => {
@@ -53,134 +68,160 @@ await describe("rooms", () => {
     stopRunner();
   });
 
-  void test("only moderators and admins create rooms", async () => {
-    assert.equal((await player.send("POST", "/rooms?name=x")).status, 403);
-    assert.equal((await host.send("POST", "/rooms?name=")).status, 400);
-  });
-
-  void test("each room has its own port, until there are no more", async () => {
-    const second: string = await createRoom(host, "Second");
-    const ports: number[] = await Promise.all(
-      [id, second].map(
-        async (one: string): Promise<number> =>
-          (await host.json<RoomDetails>("GET", `/rooms/${one}`)).port,
-      ),
+  void test("there is none at first", async () => {
+    const { room }: CurrentRoomResponse = await player.json(
+      "GET",
+      "/rooms/current",
     );
-    assert.deepEqual(ports, [28000, 28001]);
-    assert.equal((await host.send("POST", "/rooms?name=x")).status, 409);
-    assert.equal((await host.send("DELETE", `/rooms/${second}`)).status, 204);
+    assert.equal(room, null);
+    assert.equal((await asGateway("open")).status, 404);
+    id = await importRoom("First");
   });
 
-  void test("only the people who manage a room can", async () => {
+  void test("only the admin can manage it", async () => {
     const requests: [string, string, object?][] = [
-      ["PATCH", "", { name: "Mine" }],
-      ["DELETE", ""],
-      ["POST", "/state", { action: "stop" }],
-      ["GET", "/log"],
-      ["POST", "/command", { command: "/help" }],
-      ["GET", "/backups"],
-      ["POST", "/backups"],
-      ["POST", "/backups/x/restore"],
-      ["POST", "/moderators", { username: "Other" }],
-      ["DELETE", "/moderators/x"],
+      ["GET", ""],
+      ["POST", "?name=x&previous=delete"],
+      ["POST", "/lobby", { name: "x", gamesPerPlayer: 1, previous: "delete" }],
+      ["PATCH", `/${id}`, { name: "Mine" }],
+      ["DELETE", `/${id}`],
+      ["POST", `/${id}/open`],
+      ["POST", `/${id}/state`, { action: "stop" }],
+      ["GET", `/${id}/log`],
+      ["POST", `/${id}/command`, { command: "/help" }],
+      ["GET", `/${id}/backups`],
+      ["POST", `/${id}/backups`],
+      ["POST", `/${id}/backups/x/restore`],
+      ["POST", `/${id}/generation`],
+      ["DELETE", `/${id}/generation`],
     ];
     for (const [method, path, body] of requests) {
-      for (const visitor of [player, other]) {
-        const { status } = await visitor.send(
-          method,
-          `/rooms/${id}${path}`,
-          body,
-        );
-        assert.equal(status, 403, `${method} ${path}`);
-      }
+      assert.equal(
+        await send(player, method, `/rooms${path}`, body),
+        401,
+        `${method} ${path}`,
+      );
     }
-    assert.equal((await host.send("GET", `/rooms/${id}/log`)).status, 200);
-    assert.equal((await admin.send("GET", `/rooms/${id}/log`)).status, 200);
+    assert.equal(await send(admin, "GET", `/rooms/${id}/log`), 200);
+    assert.equal(await send(admin, "POST", "/rooms?name=&previous=keep"), 400);
+    assert.equal(await send(admin, "POST", "/rooms?name=x"), 400);
   });
 
   void test("players don't see the spoiler or how it is managed", async () => {
-    const path = `/rooms/${id}`;
-    const room: RoomDetails = await player.json("GET", path);
+    const room: RoomDetails = await player.room();
     assert.equal(room.management, null);
     assert.doesNotMatch(JSON.stringify(room), /Spoiler/);
+    assert.ok((await admin.room()).management);
     const file = (visitor: Visitor, name: string): Promise<Response> =>
-      visitor.send("GET", `${path}/files/${name}`);
+      visitor.send("GET", `/rooms/${id}/files/${name}`);
     assert.equal((await file(player, "AP_1_Spoiler.txt")).status, 404);
-    assert.equal((await file(host, "AP_1_Spoiler.txt")).status, 200);
+    assert.equal((await file(admin, "AP_1_Spoiler.txt")).status, 200);
     const own: Response = await file(player, "AP-1-P2-Bob.zip");
     assert.equal(own.status, 200);
     assert.match(own.headers.get("content-disposition") ?? "", /^attachment/);
-    assert.equal((await file(host, "..%2Fgame.zip")).status, 400);
+    assert.equal((await file(admin, "..%2Fgame.zip")).status, 400);
   });
 
-  void test("an admin gives a room to another moderator", async () => {
-    const path = `/rooms/${id}/moderators`;
-    const add = async (username: string): Promise<number> =>
-      (await admin.send("POST", path, { username })).status;
-    assert.equal(await add("Player"), 409);
-    assert.equal(await add("Nobody"), 404);
-    assert.equal(await add("other"), 204);
-    assert.equal((await other.send("GET", `/rooms/${id}/log`)).status, 200);
-    assert.equal((await other.send("DELETE", `/rooms/${id}`)).status, 403);
-    const { management }: RoomDetails = await admin.json("GET", `/rooms/${id}`);
-    const [{ id: userId } = { id: "" }] = management?.moderators ?? [];
-    assert.equal((await admin.send("DELETE", `${path}/${userId}`)).status, 204);
-    assert.equal((await other.send("GET", `/rooms/${id}/log`)).status, 403);
-  });
-
-  void test("a room is only listed when its moderator wants that", async () => {
-    const list = async (view: string): Promise<string[]> =>
-      (await player.json<RoomSummary[]>("GET", `/rooms?view=${view}`)).map(
-        ({ name }: RoomSummary): string => name,
-      );
-    assert.deepEqual(await list("public"), []);
-    await host.send("PATCH", `/rooms/${id}`, { isPublic: true });
-    assert.deepEqual(await list("public"), ["First"]);
-    assert.deepEqual(await list("mine"), []);
-    assert.equal((await player.send("GET", "/rooms?view=all")).status, 403);
-  });
-
-  void test("a slot belongs to one account", async () => {
-    const path = `/rooms/${id}/players/2`;
-    assert.equal((await player.send("PUT", path)).status, 204);
-    assert.equal((await other.send("PUT", path)).status, 409);
-    await other.send("DELETE", path);
-    const [mine]: RoomSummary[] = await player.json("GET", "/rooms");
-    assert.deepEqual(mine?.ownSlots, ["Bob"]);
-    await host.send("DELETE", path);
-    assert.deepEqual(await player.json("GET", "/rooms"), []);
-    assert.equal(
-      (await player.send("PUT", `/rooms/${id}/players/7`)).status,
-      404,
-    );
-  });
-
-  void test("a connection wakes a room, unless a moderator stopped it", async () => {
-    const { secret } = config.rooms;
-    const open = async (port: number, given = secret): Promise<number> =>
-      (await asGateway("open", { port }, given)).status;
-    assert.equal(await open(28000, "wrong"), 401);
-    assert.equal(await open(28001), 404);
+  void test("a connection wakes it, unless the admin stopped it", async () => {
+    assert.equal((await asGateway("open", "wrong")).status, 401);
     running.clear();
-    assert.equal(await open(28000), 200);
+    assert.equal((await asGateway("open")).status, 200);
     assert.ok(running.has(id));
-    await host.send("POST", `/rooms/${id}/state`, { action: "stop" });
-    assert.equal(await open(28000), 404);
+    await onDatabase(
+      `update room set "lastActiveAt" = now() - interval '1 day'`,
+    );
+    assert.equal((await asGateway("active")).status, 204);
+    const [row] = await onDatabase(
+      `select "lastActiveAt" > now() - interval '1 hour' as recent from room`,
+    );
+    assert.equal(row?.recent, true);
+    await admin.send("POST", `/rooms/${id}/state`, { action: "stop" });
+    assert.equal((await asGateway("open")).status, 404);
     assert.ok(!running.has(id));
-    const room: RoomDetails = await player.json("GET", `/rooms/${id}`);
-    assert.equal(room.state, "stopped");
+    assert.equal((await player.room()).state, "stopped");
+    await admin.send("POST", `/rooms/${id}/state`, { action: "start" });
   });
 
   void test("settings and commands are checked", async () => {
-    const change = async (settings: object): Promise<number> =>
-      (await host.send("PATCH", `/rooms/${id}`, { settings })).status;
+    const change = (settings: object): Promise<number> =>
+      send(admin, "PATCH", `/rooms/${id}`, { settings });
     assert.equal(await change({ ...GAME.settings, hintCost: 5 }), 204);
     assert.equal(await change({ ...GAME.settings, hintCost: 101 }), 400);
     assert.equal(await change({ ...GAME.settings, password: "a\nb" }), 400);
     assert.equal(await change({ ...GAME.settings, extra: 1 }), 400);
-    const { status } = await host.send("POST", `/rooms/${id}/command`, {
-      command: "/players\n/exit",
+    const command = "/players\n/exit";
+    assert.equal(
+      await send(admin, "POST", `/rooms/${id}/command`, { command }),
+      400,
+    );
+  });
+
+  void test("another one takes its place, and it can come back", async () => {
+    assert.ok(running.has(id));
+    const second: string = await importRoom("Second");
+    assert.ok(!running.has(id));
+    assert.deepEqual(await list(), ["[Second]", "First"]);
+    assert.equal((await player.room()).name, "Second");
+    // Nobody can use one that is kept, not even with its old address.
+    for (const visitor of [player, admin]) {
+      const file = `/rooms/${id}/files/AP-1-P2-Bob.zip`;
+      assert.equal(await send(visitor, "GET", file), 404);
+    }
+    const start = { action: "start" };
+    assert.equal(await send(admin, "POST", `/rooms/${id}/state`, start), 404);
+    await asGateway("open");
+    assert.deepEqual([...running], [second]);
+
+    assert.equal(await send(admin, "POST", `/rooms/${id}/open`), 204);
+    assert.deepEqual(await list(), ["[First]", "Second"]);
+    assert.equal(running.size, 0);
+    assert.equal((await admin.room()).management?.settings.hintCost, 5);
+    await asGateway("open");
+    assert.deepEqual([...running], [id]);
+    assert.equal(await send(admin, "DELETE", `/rooms/${second}`), 204);
+  });
+
+  void test("the previous one can be deleted instead", async () => {
+    id = await importRoom("Third", "delete");
+    assert.deepEqual(await list(), ["[Third]"]);
+    assert.equal(running.size, 0);
+  });
+
+  void test("a game that is still being made is stopped", async () => {
+    const open = (name: string): Promise<Response> =>
+      admin.send("POST", "/rooms/lobby", {
+        name,
+        gamesPerPlayer: 1,
+        previous: "keep",
+      });
+    await open("Lobby");
+    const { id: lobby }: RoomDetails = await player.room();
+    await player.send("POST", `/rooms/${lobby}/entries`, { yaml: "A" });
+    const entry: number = (await player.room()).lobby?.entries[0]?.id ?? 0;
+    const ready = `/rooms/${lobby}/entries/${String(entry)}/ready`;
+    assert.equal(await send(player, "PUT", ready, { isReady: true }), 204);
+    const generation = `/rooms/${lobby}/generation`;
+    assert.equal(await send(admin, "POST", generation), 202);
+    assert.ok(generations.has(lobby));
+    await open("Next");
+    assert.ok(!generations.has(lobby));
+    assert.equal(await send(admin, "POST", `/rooms/${lobby}/open`), 204);
+    const { state, lobby: again }: RoomDetails = await player.room();
+    assert.equal(state, "lobby");
+    assert.equal(again?.entries[0]?.isOwn, true);
+  });
+
+  void test("only one is current, also when two start at once", async () => {
+    await Promise.all([importRoom("Left"), importRoom("Right")]);
+    const names: string[] = await list();
+    assert.equal(names.filter((name) => name.startsWith("[")).length, 1);
+  });
+
+  void test("the current one can be deleted", async () => {
+    const { id: current }: RoomDetails = await player.room();
+    assert.equal(await send(admin, "DELETE", `/rooms/${current}`), 204);
+    assert.deepEqual(await player.json("GET", "/rooms/current"), {
+      room: null,
     });
-    assert.equal(status, 400);
   });
 });

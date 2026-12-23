@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-import type { RoomSettings } from "../contract.js";
+import type { ApworldReport, RoomSettings } from "../contract.js";
 import { roomSettings } from "../shared/room-schemas.js";
 
 /** What read_game.py finds in an uploaded game. */
@@ -39,7 +39,6 @@ export const gameInfo: z.ZodType<GameInfo> = z.object({
 export type RoomContainer = {
   roomId: string;
   state: "running" | "ended" | "crashed";
-  memoryBytes: number | null;
 };
 
 /** Where the gateway finds a room. */
@@ -98,6 +97,7 @@ export type ApworldInfo = {
   /** Python packages that it asks for. */
   requirements: string[];
   size: number;
+  report: ApworldReport;
 };
 
 export type Generation =

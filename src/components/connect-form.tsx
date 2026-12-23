@@ -12,95 +12,41 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import type { UseFormReturnType } from "@mantine/form";
 import {
-  useEffect,
-  useEffectEvent,
-  useState,
   useSyncExternalStore,
   type ChangeEvent,
   type ReactElement,
 } from "react";
 
 import {
-  ConnectError,
+  useConnection,
+  type Connection,
+} from "@/components/connection-provider";
+import {
+  isRemembering,
+  setRemembering,
+  subscribeToRemembering,
+} from "@/lib/saved-connection";
+import {
   DEFAULT_HOST,
   DEFAULT_PORT,
   splitAddress,
-  type ConnectionDetails,
   type ServerAddress,
-} from "@/lib/archipelago";
-import {
-  isRemembering,
-  loadConnection,
-  rememberConnection,
-  setRemembering,
-  startAutoLogin,
-  stopAutoLogin,
-  subscribeToRemembering,
-  type SavedConnection,
-} from "@/lib/saved-connection";
+} from "@/lib/server-address";
 
-type ConnectFormProps = {
-  form: UseFormReturnType<ConnectionDetails>;
-  onConnect: (details: ConnectionDetails) => Promise<void>;
-  connectionLost: boolean;
-};
-
-export function ConnectForm({
-  form,
-  onConnect,
-  connectionLost,
-}: ConnectFormProps): ReactElement {
-  const [formError, setFormError] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState<boolean>(false);
+export function ConnectForm(): ReactElement {
+  const {
+    form,
+    isConnecting: connecting,
+    error,
+    connect,
+    clearError,
+  }: Connection = useConnection();
   const remember: boolean = useSyncExternalStore(
     subscribeToRemembering,
     isRemembering,
     (): boolean => true,
   );
-
-  const restore = useEffectEvent((): void => {
-    const saved: SavedConnection | null = loadConnection();
-    if (!saved) return;
-    form.setValues(saved.details);
-    if (startAutoLogin() && saved.autoLogin) {
-      void handleSubmit(saved.details, true);
-    }
-  });
-  // The server can't read the browser's storage, so this waits for the browser.
-  useEffect((): void => restore(), []);
-
-  async function handleSubmit(
-    details: ConnectionDetails,
-    isAutomatic: boolean = false,
-  ): Promise<void> {
-    if (connecting) return;
-
-    setFormError(null);
-    setConnecting(true);
-    try {
-      await onConnect(details);
-      rememberConnection(details);
-    } catch (error: unknown) {
-      if (isAutomatic) {
-        const withoutPassword: ConnectionDetails = { ...details, password: "" };
-        stopAutoLogin(withoutPassword);
-        form.setValues(withoutPassword);
-      }
-      if (error instanceof ConnectError && error.field) {
-        form.setFieldError(error.field, error.message);
-      } else {
-        setFormError(
-          error instanceof ConnectError
-            ? error.message
-            : "Something went wrong while connecting.",
-        );
-      }
-    } finally {
-      setConnecting(false);
-    }
-  }
 
   function handleHostChange(event: ChangeEvent<HTMLInputElement>): void {
     const { host, port }: ServerAddress = splitAddress(
@@ -116,13 +62,7 @@ export function ConnectForm({
 
   return (
     <Paper withBorder p="lg">
-      <form
-        noValidate
-        onSubmit={form.onSubmit(
-          (details: ConnectionDetails): void => void handleSubmit(details),
-          (): void => setFormError(null),
-        )}
-      >
+      <form noValidate onSubmit={form.onSubmit(connect, clearError)}>
         <Stack>
           <div>
             <Title order={2} size="h4">
@@ -182,15 +122,9 @@ export function ConnectForm({
             onChange={handleRememberChange}
             disabled={connecting}
           />
-          {(formError !== null || connectionLost) && !connecting && (
-            <Alert
-              color="red"
-              title={
-                formError !== null ? "Connection failed" : "Connection lost"
-              }
-            >
-              {formError ??
-                "The server closed the connection. Connect again to continue."}
+          {error !== null && !connecting && (
+            <Alert color="red" title={error.title}>
+              {error.message}
             </Alert>
           )}
           <Button type="submit" loading={connecting}>

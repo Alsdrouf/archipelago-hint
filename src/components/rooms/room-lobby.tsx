@@ -1,7 +1,6 @@
 "use client";
 
 import type {
-  Account,
   LobbyEntry,
   RoomDetails,
   RoomLobby as Lobby,
@@ -22,29 +21,28 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import dynamic from "next/dynamic";
 import { useState, type ChangeEvent, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
-import { EntryModal } from "@/components/rooms/entry-modal";
 import { callApi, errorMessage } from "@/lib/api";
+
+const EntryModal = dynamic(() =>
+  import("@/components/rooms/entry-modal").then(({ EntryModal }) => EntryModal),
+);
 
 type RoomLobbyProps = {
   room: RoomDetails;
   lobby: Lobby;
-  account: Account;
   onChange: () => void;
 };
 
 /** What everyone still has to do, or null when the game can be made. */
 function describeWait(entries: LobbyEntry[]): string | null {
   if (entries.length === 0) return "Nobody has added a game yet.";
-  const names: string[] = [
-    ...new Set<string>(
-      entries
-        .filter(({ isReady }: LobbyEntry): boolean => !isReady)
-        .map(({ account }: LobbyEntry): string => account.username),
-    ),
-  ];
+  const names: string[] = entries
+    .filter(({ isReady }: LobbyEntry): boolean => !isReady)
+    .map(({ name }: LobbyEntry): string => name);
   return names.length === 0 ? null : `Waiting for ${names.join(", ")}.`;
 }
 
@@ -52,7 +50,6 @@ function describeWait(entries: LobbyEntry[]): string | null {
 export function RoomLobby({
   room,
   lobby,
-  account,
   onChange,
 }: RoomLobbyProps): ReactElement {
   /** The one that is changed, or "new". */
@@ -61,13 +58,11 @@ export function RoomLobby({
   const [sending, setSending] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const path = `/rooms/${room.id}`;
-  const isManager: boolean = room.management !== null;
+  const isAdmin: boolean = room.management !== null;
   const isGenerating: boolean = room.state === "generating";
   const own: LobbyEntry[] = lobby.entries.filter(
-    (entry: LobbyEntry): boolean => entry.account.id === account.id,
+    ({ isOwn }: LobbyEntry): boolean => isOwn,
   );
-  const isReady: boolean =
-    own.length > 0 && own.every((entry: LobbyEntry): boolean => entry.isReady);
   const wait: string | null = describeWait(lobby.entries);
 
   async function run(action: () => Promise<unknown>): Promise<void> {
@@ -81,6 +76,14 @@ export function RoomLobby({
       setSending(false);
       onChange();
     }
+  }
+
+  function setReady({ id }: LobbyEntry, isReady: boolean): void {
+    void run((): Promise<unknown> =>
+      callApi("PUT", `${path}/entries/${String(id)}/ready`, {
+        body: { isReady },
+      }),
+    );
   }
 
   return (
@@ -119,50 +122,64 @@ export function RoomLobby({
               </Table.Thead>
               <Table.Tbody>
                 {lobby.entries.map((entry: LobbyEntry): ReactElement => {
-                  const isOwn: boolean = entry.account.id === account.id;
+                  const { isOwn, isReady } = entry;
+                  const canChange: boolean =
+                    !isGenerating && (isOwn || isAdmin);
                   return (
                     <Table.Tr key={entry.id}>
                       <Table.Td>
                         <Text size="sm" {...(isOwn && { fw: 700 })}>
                           {entry.name}
                         </Text>
-                        <Text size="xs" c="dimmed">
-                          {isOwn ? "You" : entry.account.username}
-                        </Text>
+                        {isOwn && (
+                          <Text size="xs" c="dimmed">
+                            You
+                          </Text>
+                        )}
                       </Table.Td>
                       <Table.Td>{entry.game}</Table.Td>
                       <Table.Td>
-                        <Badge
-                          variant="light"
-                          color={entry.isReady ? "green" : "gray"}
-                        >
-                          {entry.isReady ? "Ready" : "Not yet"}
-                        </Badge>
+                        {canChange ? (
+                          <Switch
+                            aria-label={`${entry.name} is ready`}
+                            label={isReady ? "Ready" : "Not yet"}
+                            checked={isReady}
+                            disabled={sending}
+                            onChange={(
+                              event: ChangeEvent<HTMLInputElement>,
+                            ): void =>
+                              setReady(entry, event.currentTarget.checked)
+                            }
+                          />
+                        ) : (
+                          <Badge
+                            variant="light"
+                            color={isReady ? "green" : "gray"}
+                          >
+                            {isReady ? "Ready" : "Not yet"}
+                          </Badge>
+                        )}
                       </Table.Td>
                       <Table.Td>
-                        {!isGenerating && (
+                        {canChange && (
                           <Group gap="xs" justify="flex-end" wrap="nowrap">
-                            {isOwn && (
-                              <Button
-                                size="compact-sm"
-                                variant="default"
-                                aria-label={`Change the settings of ${entry.name}`}
-                                onClick={(): void => setEditing(entry)}
-                              >
-                                Change
-                              </Button>
-                            )}
-                            {(isOwn || isManager) && (
-                              <Button
-                                size="compact-sm"
-                                variant="subtle"
-                                color="gray"
-                                aria-label={`Remove ${entry.name}`}
-                                onClick={(): void => setRemoving(entry)}
-                              >
-                                Remove
-                              </Button>
-                            )}
+                            <Button
+                              size="compact-sm"
+                              variant="default"
+                              aria-label={`Change the settings of ${entry.name}`}
+                              onClick={(): void => setEditing(entry)}
+                            >
+                              Change
+                            </Button>
+                            <Button
+                              size="compact-sm"
+                              variant="subtle"
+                              color="gray"
+                              aria-label={`Remove ${entry.name}`}
+                              onClick={(): void => setRemoving(entry)}
+                            >
+                              Remove
+                            </Button>
                           </Group>
                         )}
                       </Table.Td>
@@ -172,6 +189,12 @@ export function RoomLobby({
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
+        )}
+        {own.length > 0 && !isGenerating && (
+          <Text size="sm" c="dimmed">
+            Turn the switch on once your settings are final. This browser
+            remembers what is yours, so only you and the admin can change it.
+          </Text>
         )}
         {error !== null && <Alert color="red">{error}</Alert>}
         {!isGenerating && lobby.problem !== null && (
@@ -210,7 +233,7 @@ export function RoomLobby({
                 Making the game. Large ones can take some minutes.
               </Text>
             </Group>
-            {isManager && (
+            {isAdmin && (
               <Button
                 size="compact-sm"
                 variant="default"
@@ -226,50 +249,31 @@ export function RoomLobby({
             )}
           </Group>
         ) : (
-          <Group justify="space-between">
-            {own.length > 0 ? (
-              <Switch
-                label="I'm ready"
-                checked={isReady}
-                disabled={sending}
-                onChange={(event: ChangeEvent<HTMLInputElement>): void => {
-                  const isNowReady: boolean = event.currentTarget.checked;
-                  void run((): Promise<unknown> =>
-                    callApi("PUT", `${path}/ready`, {
-                      body: { isReady: isNowReady },
-                    }),
-                  );
-                }}
-              />
-            ) : (
-              <span />
+          <Group justify="flex-end">
+            {wait !== null && lobby.entries.length > 0 && (
+              <Text size="sm" c="dimmed">
+                {wait}
+              </Text>
             )}
-            <Group gap="sm">
-              {wait !== null && lobby.entries.length > 0 && (
+            {isAdmin ? (
+              <Button
+                disabled={wait !== null}
+                loading={sending}
+                onClick={(): void =>
+                  void run((): Promise<unknown> =>
+                    callApi("POST", `${path}/generation`),
+                  )
+                }
+              >
+                Make the game
+              </Button>
+            ) : (
+              wait === null && (
                 <Text size="sm" c="dimmed">
-                  {wait}
+                  Everyone is ready. The admin can make the game now.
                 </Text>
-              )}
-              {isManager ? (
-                <Button
-                  disabled={wait !== null}
-                  loading={sending}
-                  onClick={(): void =>
-                    void run((): Promise<unknown> =>
-                      callApi("POST", `${path}/generation`),
-                    )
-                  }
-                >
-                  Make the game
-                </Button>
-              ) : (
-                wait === null && (
-                  <Text size="sm" c="dimmed">
-                    Everyone is ready. The host can make the game now.
-                  </Text>
-                )
-              )}
-            </Group>
+              )
+            )}
           </Group>
         )}
       </Stack>
@@ -277,7 +281,7 @@ export function RoomLobby({
         <EntryModal
           roomId={room.id}
           entry={editing === "new" ? null : editing}
-          username={account.username}
+          playerName={own[0]?.name ?? ""}
           onClose={(): void => setEditing(null)}
           onDone={onChange}
         />

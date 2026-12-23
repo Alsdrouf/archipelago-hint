@@ -52,7 +52,7 @@ const ADDRESS = /^[\w.:[\]-]+$/;
 
 const startBody = z.strictObject({
   settings: roomSettings,
-  /** Someone connected, rather than a moderator starting it. */
+  /** Someone connected, rather than the admin starting it. */
   isWake: z.boolean(),
 });
 const checkBody = z.strictObject({ yaml: z.string().max(YAML_MAX) });
@@ -105,7 +105,7 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
 
   private async backUpRunning(): Promise<void> {
     try {
-      for (const { roomId: id, state } of await this.containers.list(false)) {
+      for (const { roomId: id, state } of await this.containers.list()) {
         if (state === "running") {
           await this.inTurn(id, (): Promise<void> => this.backUpIfNew(id));
         }
@@ -126,8 +126,8 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
   }
 
   @Get()
-  list(@Query("memory") memory?: string): Promise<RoomContainer[]> {
-    return this.containers.list(memory === "true");
+  list(): Promise<RoomContainer[]> {
+    return this.containers.list();
   }
 
   /** Takes the generated game as it is, and reads it. */

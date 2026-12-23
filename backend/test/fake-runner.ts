@@ -2,9 +2,32 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import type { ApworldReport } from "../src/contract.js";
 import type { Catalog, GameInfo, Generation } from "../src/runner/protocol.js";
 import { config } from "./site.js";
 
+/** What it finds in each .apworld. */
+export const REPORT: ApworldReport = {
+  findings: [
+    {
+      kind: "programs",
+      count: 1,
+      places: [
+        {
+          file: "first/__init__.py",
+          line: 3,
+          code: 'os.system("calc")',
+          isImmediate: true,
+        },
+      ],
+    },
+  ],
+  addresses: ["example.com"],
+  fileCount: 2,
+  codeFileCount: 1,
+  codeLineCount: 10,
+  checksum: "0".repeat(64),
+};
 export const GAME: GameInfo = {
   seed: "1",
   version: "0.6.8",
@@ -54,7 +77,7 @@ const catalog: Catalog = {
   ],
   failures: {},
 };
-/** The .apworld files that it has, waiting and approved. */
+/** The .apworld files that it has, sent and in use. */
 export const uploads: Set<string> = new Set<string>();
 export const worlds: Set<string> = new Set<string>();
 
@@ -94,6 +117,7 @@ const runner: Server = createServer((request, response): void => {
           version: "1.0.0",
           requirements: [],
           size: body.length,
+          report: REPORT,
         });
       } else {
         if (request.method === "DELETE") uploads.delete(id);
@@ -142,13 +166,12 @@ const runner: Server = createServer((request, response): void => {
         generated.push((JSON.parse(body) as { players: string[] }).players);
         answer(202);
       }
-    } else if (id === "" || id.startsWith("memory")) {
+    } else if (id === "") {
       answer(
         200,
         [...running].map((roomId: string) => ({
           roomId,
           state: "running",
-          memoryBytes: 1,
         })),
       );
     } else if (action === "game") answer(200, GAME);

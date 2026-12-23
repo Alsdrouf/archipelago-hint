@@ -9,12 +9,13 @@ import {
   Text,
 } from "@mantine/core";
 import type { Client, Player } from "archipelago.js";
+import dynamic from "next/dynamic";
 import { useMemo, useState, type ReactElement } from "react";
 
-import { HintMap } from "@/components/hint-map";
 import { HintNeedsModal } from "@/components/hint-needs-modal";
 import { CAN_DO, HintSearch } from "@/components/hint-search";
 import { HintTable } from "@/components/hint-table";
+import { PartLoader } from "@/components/part-loader";
 import type { HintState, LinkedHint } from "@/lib/hint-links";
 import {
   createQueryContext,
@@ -26,6 +27,11 @@ import { useAddressState } from "@/lib/address";
 import type { HintId } from "@/lib/hint-store";
 import { useQuery, type Query } from "@/lib/use-query";
 import { useLinkedHints, type LinkedHints } from "@/lib/use-linked-hints";
+
+const HintMap = dynamic(
+  () => import("@/components/hint-map").then(({ HintMap }) => HintMap),
+  { loading: PartLoader },
+);
 
 type View = "list" | "map";
 

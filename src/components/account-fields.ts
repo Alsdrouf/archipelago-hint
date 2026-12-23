@@ -1,10 +1,4 @@
-import {
-  PASSWORD_MAX,
-  PASSWORD_MIN,
-  USERNAME_MAX,
-  USERNAME_MIN,
-  USERNAME_PATTERN,
-} from "@api/contract";
+import { PASSWORD_MAX, PASSWORD_MIN } from "@api/contract";
 
 import type { AccountField } from "@/components/account-form";
 
@@ -22,28 +16,11 @@ function checkNewPassword(value: string): string | null {
     : null;
 }
 
-function checkNewUsername(value: string): string | null {
-  if (value.length < USERNAME_MIN || value.length > USERNAME_MAX) {
-    return `Use ${String(USERNAME_MIN)} to ${String(USERNAME_MAX)} characters.`;
-  }
-  return USERNAME_PATTERN.test(value)
-    ? null
-    : "Use only letters without accents, digits, and _ . -";
-}
-
 export const PASSWORD: AccountField<"password"> = {
   name: "password",
   label: "Password",
   autoComplete: "current-password",
   validate: required("Enter your password."),
-};
-
-export const NEW_USERNAME: AccountField<"username"> = {
-  name: "username",
-  label: "Username",
-  description: "Other players see this name.",
-  autoComplete: "username",
-  validate: checkNewUsername,
 };
 
 /** A new password, twice. */

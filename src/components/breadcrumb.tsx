@@ -4,9 +4,11 @@ import { Anchor, Breadcrumbs, Text } from "@mantine/core";
 import Link from "next/link";
 import type { ReactElement } from "react";
 
+import { LOGIN_PATH } from "@/lib/room-paths";
+
 export type Crumb = { label: string; path: string };
 
-const HOME: Crumb = { label: "Archipelago Hint", path: "/" };
+const HOME: Crumb = { label: "Archipelago Hint", path: LOGIN_PATH };
 
 type BreadcrumbProps = {
   /** The pages between the start and this one. */

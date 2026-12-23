@@ -7,14 +7,12 @@ import type {
 } from "@api/contract";
 import { Alert, Button, Group, Paper, Stack, Tabs, Title } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { useRouter } from "next/navigation";
 import { useState, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
 import { RoomBackups } from "@/components/rooms/room-backups";
 import { RoomConsole } from "@/components/rooms/room-console";
 import { RoomFiles } from "@/components/rooms/room-files";
-import { RoomModerators } from "@/components/rooms/room-moderators";
 import { RoomSettingsForm } from "@/components/rooms/room-settings";
 import { callApi, errorMessage } from "@/lib/api";
 
@@ -26,13 +24,12 @@ type RoomControlsProps = {
   onChange: () => void;
 };
 
-/** For the people who manage a room. */
+/** For the admin. */
 export function RoomControls({
   room,
   management,
   onChange,
 }: RoomControlsProps): ReactElement {
-  const router = useRouter();
   const [sending, setSending] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, remove] = useDisclosure(false);
@@ -76,16 +73,14 @@ export function RoomControls({
             {isRunning && button("restart", "Restart")}
             {/* A room that sleeps would otherwise wake up again. */}
             {hasGame && room.state !== "stopped" && button("stop", "Stop")}
-            {management.canDelete && (
-              <Button
-                size="compact-sm"
-                variant="light"
-                color="red"
-                onClick={remove.open}
-              >
-                Delete
-              </Button>
-            )}
+            <Button
+              size="compact-sm"
+              variant="light"
+              color="red"
+              onClick={remove.open}
+            >
+              Delete
+            </Button>
           </Group>
         </Group>
         {error !== null && <Alert color="red">{error}</Alert>}
@@ -97,7 +92,6 @@ export function RoomControls({
             {hasGame && <Tabs.Tab value="console">Console</Tabs.Tab>}
             <Tabs.Tab value="settings">Settings</Tabs.Tab>
             {hasGame && <Tabs.Tab value="backups">Backups</Tabs.Tab>}
-            <Tabs.Tab value="managers">Managers</Tabs.Tab>
             {management.otherFiles.length > 0 && (
               <Tabs.Tab value="files">Spoiler and other files</Tabs.Tab>
             )}
@@ -115,13 +109,6 @@ export function RoomControls({
           <Tabs.Panel value="backups">
             <RoomBackups roomId={room.id} />
           </Tabs.Panel>
-          <Tabs.Panel value="managers">
-            <RoomModerators
-              roomId={room.id}
-              management={management}
-              onChange={onChange}
-            />
-          </Tabs.Panel>
           <Tabs.Panel value="files">
             <RoomFiles roomId={room.id} files={management.otherFiles} />
           </Tabs.Panel>
@@ -137,7 +124,7 @@ export function RoomControls({
           }}
           onConfirm={async (): Promise<void> => {
             await callApi("DELETE", `/rooms/${room.id}`);
-            router.push("/rooms");
+            onChange();
           }}
           onClose={remove.close}
         />

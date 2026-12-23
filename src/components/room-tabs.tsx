@@ -2,53 +2,126 @@
 
 import { Paper, Tabs } from "@mantine/core";
 import type { Client } from "archipelago.js";
-import { usePathname } from "next/navigation";
-import { useEffect, type ReactElement } from "react";
+import dynamic from "next/dynamic";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  useEffect,
+  useState,
+  type ComponentType,
+  type ReactElement,
+} from "react";
 
-import { ChecksPanel } from "@/components/checks-panel";
-import { HintsPanel } from "@/components/hints-panel";
-import { ItemsPanel } from "@/components/items-panel";
-import { TrackerPanel } from "@/components/tracker/tracker-panel";
-import { keepSettingsOnBack, openPath } from "@/lib/address";
+import { PartLoader } from "@/components/part-loader";
+import { keepSettings, keepSettingsOnBack } from "@/lib/address";
+import { DEFAULT_TAB, findTab, type RoomTab } from "@/lib/room-paths";
 
-const TABS: readonly string[] = ["hints", "checks", "items", "tracker"];
+type PanelProps = { client: Client };
+
+type TabContent = {
+  label: (client: Client) => string;
+  Panel: ComponentType<PanelProps>;
+  /** Loads its code before the tab is opened. */
+  preload: () => Promise<unknown>;
+};
+
+const TABS: Record<RoomTab, TabContent> = {
+  hints: {
+    label: (): string => "Hints",
+    Panel: dynamic<PanelProps>(
+      () =>
+        import("@/components/hints-panel").then(({ HintsPanel }) => HintsPanel),
+      { loading: PartLoader },
+    ),
+    preload: () => import("@/components/hints-panel"),
+  },
+  checks: {
+    label: (client: Client): string => `Checks (${client.players.self.game})`,
+    Panel: dynamic<PanelProps>(
+      () =>
+        import("@/components/checks-panel").then(
+          ({ ChecksPanel }) => ChecksPanel,
+        ),
+      { loading: PartLoader },
+    ),
+    preload: () => import("@/components/checks-panel"),
+  },
+  items: {
+    label: (): string => "Items",
+    Panel: dynamic<PanelProps>(
+      () =>
+        import("@/components/items-panel").then(({ ItemsPanel }) => ItemsPanel),
+      { loading: PartLoader },
+    ),
+    preload: () => import("@/components/items-panel"),
+  },
+  tracker: {
+    label: (): string => "Tracker",
+    Panel: dynamic<PanelProps>(
+      () =>
+        import("@/components/tracker/tracker-panel").then(
+          ({ TrackerPanel }) => TrackerPanel,
+        ),
+      { loading: PartLoader },
+    ),
+    preload: () => import("@/components/tracker/tracker-panel"),
+  },
+};
+const TAB_ENTRIES = Object.entries(TABS) as [RoomTab, TabContent][];
 
 /** The room's hints, the player's checks and items, and a PopTracker pack. */
-export function RoomTabs({ client }: { client: Client }): ReactElement {
-  const path: string = usePathname().slice(1);
+export function RoomTabs({ client }: PanelProps): ReactElement {
+  const router = useRouter();
+  const current: RoomTab = findTab(usePathname()) ?? DEFAULT_TAB;
+  // A tab starts when it is first opened, then stays: Next.js only keeps the last
+  // pages, and stops what runs in them, which would restart the tracker and the map.
+  const [opened, setOpened] = useState<readonly RoomTab[]>([current]);
+  if (!opened.includes(current)) setOpened([...opened, current]);
   useEffect(keepSettingsOnBack, []);
+  useEffect((): void => {
+    for (const [tab] of TAB_ENTRIES) router.prefetch(`/${tab}`);
+  }, [router]);
 
   return (
     <Paper withBorder p="lg">
       <Tabs
-        // Each tab has its own path. The front page shows the hints.
-        value={TABS.includes(path) ? path : "hints"}
+        value={current}
         onChange={(tab: string | null): void => {
-          if (tab !== null && tab !== path) openPath(`/${tab}`);
+          if (tab !== null && tab !== current) {
+            router.push(keepSettings(`/${tab}`), { scroll: false });
+          }
         }}
         // The default mode resets the map each time its tab is left.
         keepMountedMode="display-none"
       >
         <Tabs.List aria-label="Room">
-          <Tabs.Tab value="hints">Hints</Tabs.Tab>
-          <Tabs.Tab value="checks">
-            Checks ({client.players.self.game})
-          </Tabs.Tab>
-          <Tabs.Tab value="items">Items</Tabs.Tab>
-          <Tabs.Tab value="tracker">Tracker</Tabs.Tab>
+          {TAB_ENTRIES.map(
+            ([tab, { label, preload }]: [
+              RoomTab,
+              TabContent,
+            ]): ReactElement => {
+              const load = (): void => {
+                preload().catch((): void => undefined);
+              };
+              return (
+                <Tabs.Tab
+                  key={tab}
+                  value={tab}
+                  onMouseEnter={load}
+                  onFocus={load}
+                >
+                  {label(client)}
+                </Tabs.Tab>
+              );
+            },
+          )}
         </Tabs.List>
-        <Tabs.Panel value="hints" pt="md">
-          <HintsPanel client={client} />
-        </Tabs.Panel>
-        <Tabs.Panel value="checks" pt="md">
-          <ChecksPanel client={client} />
-        </Tabs.Panel>
-        <Tabs.Panel value="items" pt="md">
-          <ItemsPanel client={client} />
-        </Tabs.Panel>
-        <Tabs.Panel value="tracker" pt="md">
-          <TrackerPanel client={client} />
-        </Tabs.Panel>
+        {TAB_ENTRIES.map(
+          ([tab, { Panel }]: [RoomTab, TabContent]): ReactElement => (
+            <Tabs.Panel key={tab} value={tab} pt="md">
+              {opened.includes(tab) && <Panel client={client} />}
+            </Tabs.Panel>
+          ),
+        )}
       </Tabs>
     </Paper>
   );

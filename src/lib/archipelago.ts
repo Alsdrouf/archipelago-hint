@@ -1,4 +1,4 @@
-import type { RoomAddresses } from "@api/contract";
+import type { RoomAddress } from "@api/contract";
 import {
   Client,
   LoginError,
@@ -6,11 +6,14 @@ import {
   type DataPackage,
 } from "archipelago.js";
 
-import { findRoomAddresses } from "@/lib/account-store";
+import { savedNames, saveNames } from "@/lib/saved-names";
+import {
+  buildAddress,
+  ConnectError,
+  type ConnectionDetails,
+} from "@/lib/server-address";
+import { findRoomAddress } from "@/lib/site-store";
 import { createServerFeed, type ServerFeed } from "@/lib/server-feed";
-
-export const DEFAULT_HOST: string = "archipelago.gg";
-export const DEFAULT_PORT: string = "38281";
 
 /** The Archipelago version reported to servers; archipelago.js 2.1.0 defaults to 0.6.3. */
 const CLIENT_VERSION: Required<ConnectionOptions>["version"] = {
@@ -25,13 +28,6 @@ const SILENCE_TIMEOUT_MS: number = 20_000;
 /** Item and location names already downloaded, so a retry doesn't fetch them again. */
 let knownNames: DataPackage = { games: {} };
 
-export type ConnectionDetails = {
-  host: string;
-  port: string;
-  slot: string;
-  password: string;
-};
-
 export type Session = {
   client: Client;
   feed: ServerFeed;
@@ -39,61 +35,10 @@ export type Session = {
   server: string;
 };
 
-export type ServerAddress = { host: string; port?: string };
-
-export type FieldErrors = Partial<Record<keyof ConnectionDetails, string>>;
-
-/** An error whose message can be shown as is, optionally tied to one form field. */
-export class ConnectError extends Error {
-  constructor(
-    message: string,
-    readonly field?: keyof ConnectionDetails,
-  ) {
-    super(message);
-  }
-}
-
-/** Splits an address such as "archipelago.gg:12345", so a pasted one fills both fields. */
-export function splitAddress(value: string): ServerAddress {
-  const match: RegExpMatchArray | null = value
-    .trim()
-    .match(/^((?:wss?:\/\/)?(?:\[[^\]]+\]|[^:/\s]+)):(\d+)\/?$/i);
-  const [, host, port]: (string | undefined)[] = match ?? [];
-  return host && port ? { host, port } : { host: value };
-}
-
-function buildAddress(host: string, port: string): string | null {
-  const address: string = `${host.trim()}:${port.trim()}`;
-  const hasScheme: boolean = /^wss?:\/\//i.test(address);
-  try {
-    const url: URL = new URL(hasScheme ? address : `wss://${address}`);
-    const isPlainHost: boolean =
-      url.pathname === "/" && !url.search && !url.hash && !url.username;
-    return isPlainHost ? address : null;
-  } catch {
-    return null;
-  }
-}
-
-export function validate(details: ConnectionDetails): FieldErrors {
-  const errors: FieldErrors = {};
-  const port: number = Number(details.port);
-
-  if (!/^\d+$/.test(details.port.trim()) || port < 1 || port > 65535) {
-    errors.port = "Enter a port between 1 and 65535.";
-  }
-  if (!details.host.trim()) {
-    errors.host = "Enter a server address.";
-  } else if (!buildAddress(details.host, DEFAULT_PORT)) {
-    errors.host = "Enter a server name only, such as archipelago.gg.";
-  }
-  if (!details.slot.trim()) {
-    errors.slot = "Enter your slot name.";
-  }
-  return errors;
-}
-
-function describeError(error: unknown, details: ConnectionDetails): ConnectError {
+function describeError(
+  error: unknown,
+  details: ConnectionDetails,
+): ConnectError {
   if (error instanceof ConnectError) return error;
 
   if (error instanceof LoginError) {
@@ -105,9 +50,7 @@ function describeError(error: unknown, details: ConnectionDetails): ConnectError
     }
     if (error.errors.includes("InvalidPassword")) {
       return new ConnectError(
-        details.password
-          ? "Wrong password."
-          : "This room needs a password.",
+        details.password ? "Wrong password." : "This room needs a password.",
         "password",
       );
     }
@@ -141,27 +84,25 @@ function createServerUrl(address: string, port: string): URL {
 }
 
 /**
- * This website passes connections on to its own rooms. That also works when the
+ * This website passes connections on to its own room. That also works when the
  * page is encrypted, while browsers then refuse unencrypted servers.
  */
 async function findOwnRoom({
   host,
   port,
 }: ConnectionDetails): Promise<URL | null> {
-  const rooms: RoomAddresses | null = await findRoomAddresses();
-  const number: number = Number(port);
+  const room: RoomAddress | null = await findRoomAddress();
   if (
-    rooms === null ||
-    host.trim().toLowerCase() !== rooms.domain.toLowerCase() ||
-    number < rooms.firstPort ||
-    number > rooms.lastPort
+    room === null ||
+    host.trim().toLowerCase() !== room.domain.toLowerCase() ||
+    Number(port) !== room.port
   ) {
     return null;
   }
   const { protocol, host: site, port: sitePort }: Location = window.location;
   const isEncrypted: boolean = protocol === "https:";
   return createServerUrl(
-    `${isEncrypted ? "wss" : "ws"}://${site}/api/socket/${String(number)}`,
+    `${isEncrypted ? "wss" : "ws"}://${site}/api/socket`,
     sitePort || (isEncrypted ? "443" : "80"),
   );
 }
@@ -185,16 +126,11 @@ async function login(
   for (const candidate of addresses) {
     try {
       // Joining without a game makes this a text-only client, so it never affects play.
-      await client.login(
-        candidate,
-        details.slot.trim(),
-        "",
-        {
-          password: details.password,
-          slotData: false,
-          version: CLIENT_VERSION,
-        },
-      );
+      await client.login(candidate, details.slot.trim(), "", {
+        password: details.password,
+        slotData: false,
+        version: CLIENT_VERSION,
+      });
       return;
     } catch (error: unknown) {
       lastError = error;
@@ -210,9 +146,10 @@ export async function connect(details: ConnectionDetails): Promise<Session> {
   const address: string | null = buildAddress(details.host, details.port);
   if (!address) throw new ConnectError("Enter a valid server address.", "host");
 
-  // Logging in also downloads any item and location names missing from here.
+  // Logging in also downloads the item and location names that aren't known or saved.
   const client: Client = new Client();
   client.package.importPackage(knownNames);
+  client.package.setCache(savedNames);
   const feed: ServerFeed = createServerFeed(client);
 
   const abort: AbortController = new AbortController();
@@ -253,5 +190,6 @@ export async function connect(details: ConnectionDetails): Promise<Session> {
   } finally {
     stopWatching();
     knownNames = client.package.exportPackage();
+    saveNames(knownNames);
   }
 }

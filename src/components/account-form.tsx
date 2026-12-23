@@ -12,8 +12,7 @@ export type AccountField<Name extends string> = {
   label: string;
   description?: string;
   /** What password managers put in it. */
-  autoComplete:
-    "username" | "current-password" | "new-password" | "one-time-code" | "off";
+  autoComplete: "current-password" | "new-password" | "one-time-code" | "off";
   /** Says what is wrong with a value, or null. */
   validate: (value: string, values: Record<Name, string>) => string | null;
 };

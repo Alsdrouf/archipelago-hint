@@ -1,19 +1,35 @@
 "use client";
 
-import type { Account, RoomDetails } from "@api/contract";
-import { Alert, Group, Loader, Paper, Stack, Text, Title } from "@mantine/core";
-import { useParams } from "next/navigation";
+import type { CurrentRoomResponse, RoomDetails } from "@api/contract";
+import {
+  Alert,
+  Button,
+  Group,
+  Loader,
+  Paper,
+  Stack,
+  Text,
+  Title,
+} from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import dynamic from "next/dynamic";
 import type { ReactElement, ReactNode } from "react";
 
-import { AccountGate } from "@/components/account-gate";
 import { Breadcrumb } from "@/components/breadcrumb";
 import { CopyText } from "@/components/copy-text";
+import { KeptRooms } from "@/components/rooms/kept-rooms";
 import { RoomControls } from "@/components/rooms/room-controls";
 import { RoomLobby } from "@/components/rooms/room-lobby";
 import { RoomPlayers } from "@/components/rooms/room-players";
 import { RoomStateBadge } from "@/components/rooms/room-state-badge";
-import { useAccount } from "@/lib/account-store";
+import { useSite } from "@/lib/site-store";
 import { useApi, type ApiData } from "@/lib/use-api";
+
+const CreateRoomModal = dynamic(() =>
+  import("@/components/rooms/create-room-modal").then(
+    ({ CreateRoomModal }) => CreateRoomModal,
+  ),
+);
 
 const REFRESH_MS = 3000;
 
@@ -34,98 +50,117 @@ function Labeled({
   );
 }
 
-/** Its name is only known to people who are signed in. */
-function RoomBreadcrumb({ name = "Room" }: { name?: string }): ReactElement {
+/** What players need to join the game. */
+function Game({ room }: { room: RoomDetails }): ReactElement | null {
+  const { room: address } = useSite();
+  if (address === null) return null;
   return (
-    <Breadcrumb parents={[{ label: "Rooms", path: "/rooms" }]} current={name} />
+    <Paper withBorder p="lg">
+      <Stack>
+        <Group gap="xl" align="flex-start">
+          <Labeled label="Address for your game">
+            <CopyText value={`${address.domain}:${String(address.port)}`} />
+          </Labeled>
+          {room.password !== "" && (
+            <Labeled label="Password">
+              <CopyText value={room.password} />
+            </Labeled>
+          )}
+          <Labeled label="Archipelago version">
+            <Text>{room.version}</Text>
+          </Labeled>
+        </Group>
+        <RoomPlayers room={room} address={address} />
+      </Stack>
+    </Paper>
   );
 }
 
-function Room({ id, account }: { id: string; account: Account }): ReactElement {
-  const {
-    data: room,
-    error,
-    reload,
-  }: ApiData<RoomDetails> = useApi<RoomDetails>(
-    `/rooms/${encodeURIComponent(id)}`,
-    REFRESH_MS,
-  );
-  const domain: string = useAccount().rooms?.domain ?? "";
+function CurrentRoom(): ReactElement {
+  const { isAdmin } = useSite();
+  const { data, error, reload }: ApiData<CurrentRoomResponse> =
+    useApi<CurrentRoomResponse>("/rooms/current", REFRESH_MS);
+  const [creating, create] = useDisclosure(false);
+  const room: RoomDetails | null = data?.room ?? null;
   return (
     <Stack>
-      <RoomBreadcrumb {...(room !== null && { name: room.name })} />
+      <Group justify="space-between">
+        <Group>
+          <Title order={1} size="h2" style={{ overflowWrap: "anywhere" }}>
+            {room?.name ?? "Room"}
+          </Title>
+          {room !== null && <RoomStateBadge state={room.state} />}
+        </Group>
+        {isAdmin && data !== null && (
+          <Button size="sm" onClick={create.open}>
+            Start a new game
+          </Button>
+        )}
+      </Group>
       {error !== null && (
-        <Alert color="red" title="Couldn't load this room">
+        <Alert color="red" title="Couldn't load the room">
           {error}
         </Alert>
       )}
-      {room === null ? (
-        error === null && <Loader size="sm" aria-label="Loading the room" />
-      ) : (
-        <>
-          <Group>
-            <Title order={1} size="h2" style={{ overflowWrap: "anywhere" }}>
-              {room.name}
-            </Title>
-            <RoomStateBadge state={room.state} />
-          </Group>
-          {room.lobby !== null ? (
-            <RoomLobby
-              room={room}
-              lobby={room.lobby}
-              account={account}
-              onChange={reload}
-            />
-          ) : (
-            <Paper withBorder p="lg">
-              <Stack>
-                <Group gap="xl" align="flex-start">
-                  <Labeled label="Address for your game">
-                    <CopyText value={`${domain}:${String(room.port)}`} />
-                  </Labeled>
-                  {room.password !== "" && (
-                    <Labeled label="Password">
-                      <CopyText value={room.password} />
-                    </Labeled>
-                  )}
-                  <Labeled label="Archipelago version">
-                    <Text>{room.version}</Text>
-                  </Labeled>
-                </Group>
-                <RoomPlayers
-                  room={room}
-                  account={account}
-                  domain={domain}
-                  onChange={reload}
-                />
-              </Stack>
-            </Paper>
-          )}
-          {room.management !== null && (
-            <RoomControls
-              // Other parts, once there is a game.
-              key={room.lobby === null ? "game" : "lobby"}
-              room={room}
-              management={room.management}
-              onChange={reload}
-            />
-          )}
-        </>
+      {data === null && error === null && (
+        <Loader size="sm" aria-label="Loading the room" />
+      )}
+      {data !== null && room === null && (
+        <Paper withBorder p="lg">
+          <Text size="sm" c="dimmed" py="xl" ta="center">
+            There is no game right now.
+            {!isAdmin && " Come back when the admin has started one."}
+          </Text>
+        </Paper>
+      )}
+      {room !== null &&
+        (room.lobby === null ? (
+          <Game room={room} />
+        ) : (
+          <RoomLobby
+            // What is open in one lobby has no use in another.
+            key={`lobby-${room.id}`}
+            room={room}
+            lobby={room.lobby}
+            onChange={reload}
+          />
+        ))}
+      {room !== null && room.management !== null && (
+        <RoomControls
+          // Other parts, once there is a game.
+          key={`controls-${room.id}-${room.lobby === null ? "game" : "lobby"}`}
+          room={room}
+          management={room.management}
+          onChange={reload}
+        />
+      )}
+      {isAdmin && data !== null && (
+        <KeptRooms
+          // Another current room changes which ones are kept.
+          key={`kept-${room?.id ?? ""}`}
+          currentName={room?.name ?? null}
+          onChange={reload}
+        />
+      )}
+      {creating && (
+        <CreateRoomModal
+          current={room}
+          onClose={create.close}
+          onDone={reload}
+        />
       )}
     </Stack>
   );
 }
 
-/** One room, for its players and the people who manage it. */
+/** The one room that this website hosts, for its players and the admin. */
 export function RoomPanel(): ReactElement {
-  const { id } = useParams<{ id: string }>();
-  const isSignedOut: boolean = useAccount().account === null;
+  const { isAdmin } = useSite();
   return (
     <Stack>
-      {isSignedOut && <RoomBreadcrumb />}
-      <AccountGate>
-        {(account: Account): ReactElement => <Room id={id} account={account} />}
-      </AccountGate>
+      <Breadcrumb current="Room" />
+      {/* Loaded again after signing in or out, as the admin sees more. */}
+      <CurrentRoom key={String(isAdmin)} />
     </Stack>
   );
 }

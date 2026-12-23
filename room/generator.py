@@ -6,7 +6,8 @@
     python generator.py catalog CHANGED lists the games in /catalog, with those that
                                         were added. CHANGED is what to try again, or null
     python generator.py inspect         describes /upload/file, an .apworld that was
-                                        not approved yet, without running it
+                                        not approved yet, without running it. Also
+                                        lists what its code does (see analyze.py)
     python generator.py identify NAME   finds the games that need /upload/file, a ROM
     python generator.py try             makes the list of Archipelago's own games, when
                                         the image is built
@@ -592,11 +593,16 @@ def catalog() -> dict:
 
 def inspect() -> dict:
     """Only reads it, as nobody approved to run it yet."""
+    from analyze import analyze
+
     try:
         with zipfile.ZipFile(UPLOAD) as file:
             names = file.namelist()
             if len(names) > 20_000 or sum(i.file_size for i in file.infolist()) > 2**30:
                 raise Refused("This file is too large.")
+            # Python could use another one than the one that is read here.
+            if len(names) != len(set(names)):
+                raise Refused("This file has two files with the same name in it.")
             folders = {name.split("/")[0] for name in names if "/" in name}
             modules = [
                 folder
@@ -639,6 +645,7 @@ def inspect() -> dict:
         "version": text("world_version"),
         "requirements": needs[:50],
         "size": os.path.getsize(UPLOAD),
+        "report": analyze(UPLOAD),
     }
 
 

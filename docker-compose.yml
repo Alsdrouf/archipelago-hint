@@ -14,17 +14,12 @@ services:
       DATABASE_URL: postgres://archipelago:${POSTGRES_PASSWORD:?Run "npm run setup" first}@db:5432/archipelago
       AUTH_SECRET: ${AUTH_SECRET:?Run "npm run setup" first}
       SITE_URL: ${SITE_URL:-http://localhost:${WEB_PORT:-3000}}
-      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
-      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
       INTERNAL_SECRET: ${INTERNAL_SECRET:?Run "npm run setup" first}
       RUNNER_URL: http://runner:4001
       GATEWAY_HOST: gateway
       ROOM_DOMAIN: ${ROOM_DOMAIN:-}
-      ROOM_PORTS: ${ROOM_PORTS:-28000-28049}
+      ROOM_PORT: ${ROOM_PORT:-28000}
       ROOM_SLEEP_MINUTES: ${ROOM_SLEEP_MINUTES:-120}
     networks:
       - default
@@ -35,7 +30,7 @@ services:
     init: true
     restart: unless-stopped
 
-  # Starts and stops a container for each room.
+  # Starts and stops the container of the room.
   runner:
     build: ./backend
     command: ["node", "dist/src/runner/main.js"]
@@ -62,16 +57,16 @@ services:
     init: true
     restart: unless-stopped
 
-  # Where games connect. It wakes up rooms that sleep.
+  # Where games connect. It wakes up the room when it sleeps.
   gateway:
     build: ./backend
     command: ["node", "dist/src/gateway/main.js"]
     environment:
       API_URL: http://api:4000
       INTERNAL_SECRET: ${INTERNAL_SECRET:?Run "npm run setup" first}
-      ROOM_PORTS: ${ROOM_PORTS:-28000-28049}
+      ROOM_PORT: ${ROOM_PORT:-28000}
     ports:
-      - "${ROOM_PORTS:-28000-28049}:${ROOM_PORTS:-28000-28049}"
+      - "${ROOM_PORT:-28000}:${ROOM_PORT:-28000}"
     networks:
       - default
       - control

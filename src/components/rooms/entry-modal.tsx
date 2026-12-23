@@ -43,7 +43,7 @@ type EntryModalProps = {
   /** Null to add a new one. */
   entry: LobbyEntry | null;
   /** The player's name to start with. */
-  username: string;
+  playerName: string;
   onClose: () => void;
   onDone: () => void;
 };
@@ -68,7 +68,7 @@ function describeChoice({
 export function EntryModal({
   roomId,
   entry,
-  username,
+  playerName,
   onClose,
   onDone,
 }: EntryModalProps): ReactElement {
@@ -111,7 +111,7 @@ export function EntryModal({
 
   function startFrom(name: string | null): void {
     if (name === null) return;
-    setYaml(newGameYaml(name, settings?.name || username));
+    setYaml(newGameYaml(name, settings?.name || playerName));
     setError(null);
   }
 
@@ -124,7 +124,7 @@ export function EntryModal({
         "GET",
         `/games/template?name=${encodeURIComponent(name)}`,
       )) as EntryYaml;
-      setYaml(withPlayerName(template.yaml, settings?.name || username));
+      setYaml(withPlayerName(template.yaml, settings?.name || playerName));
     } catch (failure: unknown) {
       setError(errorMessage(failure));
     } finally {
@@ -148,6 +148,10 @@ export function EntryModal({
     if (yaml.trim() === "" || sending) return;
     if (yaml.length > YAML_MAX) {
       setError("These settings are too long.");
+      return;
+    }
+    if (settings?.name === "") {
+      setError("Enter a player name.");
       return;
     }
     setSending(true);

@@ -55,17 +55,12 @@ services:
       DATABASE_URL: postgres://archipelago:${POSTGRES_PASSWORD:?Set it in .env}@db:5432/archipelago
       AUTH_SECRET: ${AUTH_SECRET:?Set it in .env}
       SITE_URL: ${SITE_URL:?Set it in .env to the address of the site, such as https://hints.example.com}
-      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
-      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
       INTERNAL_SECRET: ${INTERNAL_SECRET:?Set it in .env}
       RUNNER_URL: http://runner:4001
       GATEWAY_HOST: gateway
       ROOM_DOMAIN: ${ROOM_DOMAIN:-}
-      ROOM_PORTS: ${ROOM_PORTS:-28000-28049}
+      ROOM_PORT: ${ROOM_PORT:-28000}
       ROOM_SLEEP_MINUTES: ${ROOM_SLEEP_MINUTES:-120}
     # Not published: only the website can reach it.
     networks:
@@ -93,7 +88,7 @@ services:
     tmpfs:
       - /tmp
 
-  # Starts and stops a container for each room. It controls Docker, so only the
+  # Starts and stops the container of the room. It controls Docker, so only the
   # API can reach it.
   runner:
     <<: *hardened
@@ -126,7 +121,7 @@ services:
     tmpfs:
       - /tmp
 
-  # Where games connect. It wakes up rooms that sleep.
+  # Where games connect. It wakes up the room when it sleeps.
   gateway:
     <<: *hardened
     image: archipelago-hint-api:latest
@@ -134,11 +129,11 @@ services:
     environment:
       API_URL: http://api:4000
       INTERNAL_SECRET: ${INTERNAL_SECRET:?Set it in .env}
-      ROOM_PORTS: ${ROOM_PORTS:-28000-28049}
+      ROOM_PORT: ${ROOM_PORT:-28000}
       ROOM_CERT: ${ROOM_CERT:-}
       ROOM_CERT_KEY: ${ROOM_CERT_KEY:-}
     ports:
-      - "${ROOM_PORTS:-28000-28049}:${ROOM_PORTS:-28000-28049}"
+      - "${ROOM_PORT:-28000}:${ROOM_PORT:-28000}"
     networks:
       - public
       - control

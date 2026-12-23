@@ -174,7 +174,7 @@ export function TwoFactorSection({
   return (
     <Section
       title="Two-step sign-in"
-      text="After your password, also asks for a code from an app on your phone. Google, Discord and passkeys don't need it."
+      text="After your password, also asks for a code from an app on your phone. Passkeys don't need it."
       actions={
         isOn ? (
           <>

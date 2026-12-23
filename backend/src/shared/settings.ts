@@ -13,20 +13,11 @@ export const secret: z.ZodString = z
   .string()
   .min(32, "must have at least 32 characters");
 
-export type PortRange = { first: number; last: number };
-
-export const portRange: z.ZodType<PortRange> = z
-  .string()
-  .regex(/^\d+-\d+$/, "must look like 28000-28049")
-  .transform((value: string): PortRange => {
-    const [first = 0, last = 0]: number[] = value.split("-").map(Number);
-    return { first, last };
-  })
-  .refine(
-    ({ first, last }: PortRange): boolean =>
-      first >= 1 && last <= 65535 && first <= last,
-    "must go from a lower to a higher port",
-  );
+export const port: z.ZodType<number> = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(65535);
 
 /** Only names the settings that are wrong, as their values can be secret. */
 export function readSettings<T>(

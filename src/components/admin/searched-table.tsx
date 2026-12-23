@@ -36,8 +36,6 @@ type SearchedTableProps<T extends Found> = {
   /** The row with the names of the columns. */
   head: ReactNode;
   children: (found: T) => ReactNode;
-  /** What stays open when the rows are gone, such as a question. */
-  modal?: (reload: () => void) => ReactNode;
 };
 
 /** A table of the API that is too long to load at once. */
@@ -49,7 +47,6 @@ export function SearchedTable<T extends Found>({
   minWidth,
   head,
   children,
-  modal,
 }: SearchedTableProps<T>): ReactElement {
   const [search, setSearch] = useState<string>("");
   const [debouncedSearch] = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
@@ -67,11 +64,7 @@ export function SearchedTable<T extends Found>({
     page: String(page),
     ...(filter && filterValue !== null && { [filter.name]: filterValue }),
   }).toString();
-  const {
-    data: found,
-    error,
-    reload,
-  }: ApiData<T> = useApi<T>(`${path}?${query}`);
+  const { data: found, error }: ApiData<T> = useApi<T>(`${path}?${query}`);
   const pages: number = found ? Math.ceil(found.total / found.pageSize) : 0;
   // The last one of the last page may be gone.
   if (found && page > Math.max(1, pages)) setPage(Math.max(1, pages));
@@ -126,7 +119,6 @@ export function SearchedTable<T extends Found>({
           )}
         </Group>
       )}
-      {modal?.(reload)}
     </Stack>
   );
 }

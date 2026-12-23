@@ -1,11 +1,11 @@
 import type { ReactElement, ReactNode } from "react";
 
-import { ConnectionPanel } from "@/components/connection-panel";
+import { ConnectionProvider } from "@/components/connection-provider";
 import { TopBar } from "@/components/top-bar";
 
 /**
- * The whole app is in the layout, which stays when the address changes, so that
- * moving between tabs keeps the connection. The pages only make addresses exist.
+ * The connection is in the layout, which stays when another of its pages opens, so
+ * that logging in and moving between tabs keep it.
  */
 export default function RoomLayout({
   children,
@@ -15,8 +15,7 @@ export default function RoomLayout({
   return (
     <main>
       <TopBar />
-      <ConnectionPanel />
-      {children}
+      <ConnectionProvider>{children}</ConnectionProvider>
     </main>
   );
 }

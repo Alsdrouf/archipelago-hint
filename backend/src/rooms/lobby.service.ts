@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -11,8 +12,10 @@ import {
 } from "@nestjs/common";
 import type { Kysely, Transaction } from "kysely";
 
+import type { Viewer } from "../auth/viewer.js";
+import { AddressLimit } from "../shared/address-limit.js";
 import { AuditService } from "../audit/audit.service.js";
-import type { Account, GameChoice, NewLobby } from "../contract.js";
+import type { AuditActor, GameChoice } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
 import type { CheckedEntry, GameInfo, Generation } from "../runner/protocol.js";
 import { RoomsService, type Room } from "./rooms.service.js";
@@ -20,9 +23,15 @@ import { RunnerClient } from "./runner-client.js";
 
 const FOLLOW_MS = 1000;
 const MAX_ENTRIES = 100;
+/** Each check starts a container, and needs no account. */
+const MAX_CHECKS = 40;
+const CHECKS_MS: number = 10 * 60 * 1000;
 
 /** Archipelago fills these in itself, so they can be the same. */
 const isTemplate = (name: string): boolean => name.includes("{");
+
+const actorOf = ({ isAdmin }: Viewer): AuditActor =>
+  isAdmin ? "admin" : "player";
 
 /** What happens in a room before it has a game. */
 @Injectable()
@@ -30,6 +39,10 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger: Logger = new Logger("Lobby");
   /** Who has settings being checked. One at a time, so nobody blocks others. */
   private readonly checking: Set<string> = new Set<string>();
+  private readonly checks: AddressLimit = new AddressLimit(
+    MAX_CHECKS,
+    CHECKS_MS,
+  );
   private isClosing = false;
   /** The latest try of each room. An older one no longer has a say. */
   private readonly following: Map<string, symbol> = new Map<string, symbol>();
@@ -66,30 +79,32 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     );
   }
 
-  create(
-    account: Account,
-    { name, gamesPerPlayer }: NewLobby,
-  ): Promise<string> {
-    return this.rooms.createLobby(account, name, gamesPerPlayer);
-  }
-
   // The settings of the players
 
   private async check(
-    account: Account,
+    { isAdmin, address }: Viewer,
+    playerId: string | null,
     id: string,
     yaml: string,
   ): Promise<CheckedEntry[]> {
-    if (this.checking.has(account.id)) {
+    if (!isAdmin && this.checks.isReached(address)) {
+      throw new HttpException(
+        "Too many settings came from here. Try again in ten minutes.",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const key: string = playerId ?? "admin";
+    if (this.checking.has(key)) {
       throw new ConflictException(
         "Your last settings are still being checked.",
       );
     }
-    this.checking.add(account.id);
+    this.checks.count(address);
+    this.checking.add(key);
     try {
       return await this.runner.check(id, yaml);
     } finally {
-      this.checking.delete(account.id);
+      this.checking.delete(key);
     }
   }
 
@@ -124,20 +139,25 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     }
   }
 
-  async add(account: Account, id: string, yaml: string): Promise<void> {
+  async add(
+    viewer: Viewer,
+    playerId: string,
+    id: string,
+    yaml: string,
+  ): Promise<void> {
     if ((await this.rooms.find(id)).stage !== "lobby") {
       throw new ConflictException("The game is already being made.");
     }
-    const added: CheckedEntry[] = await this.check(account, id, yaml);
+    const added: CheckedEntry[] = await this.check(viewer, playerId, id, yaml);
     await this.database.transaction().execute(async (transaction) => {
       const { gamesPerPlayer }: Room = await this.lockLobby(transaction, id);
       const entries = await transaction
         .selectFrom("roomEntry")
-        .select(["name", "userId"])
+        .select(["name", "playerId"])
         .where("roomId", "=", id)
         .execute();
       const own: number = entries.filter(
-        ({ userId }): boolean => userId === account.id,
+        (entry): boolean => entry.playerId === playerId,
       ).length;
       if (own + added.length > gamesPerPlayer) {
         throw new ConflictException(
@@ -156,24 +176,26 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
           added.map((entry: CheckedEntry) => ({
             ...entry,
             roomId: id,
-            userId: account.id,
+            playerId,
           })),
         )
         .execute();
     });
+    for (const { name, game } of added) {
+      await this.audit.record(actorOf(viewer), "player.add", name, game);
+    }
   }
 
   async replace(
-    account: Account,
+    viewer: Viewer,
     id: string,
     entryId: number,
     yaml: string,
   ): Promise<void> {
-    if ((await this.findEntry(id, entryId)).userId !== account.id) {
-      throw new ForbiddenException("These are someone else's settings.");
-    }
+    const { name: oldName } = await this.findOwnEntry(viewer, id, entryId);
     const [entry, ...others]: CheckedEntry[] = await this.check(
-      account,
+      viewer,
+      viewer.playerId,
       id,
       yaml,
     );
@@ -195,43 +217,40 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
         .where("id", "=", entryId)
         .execute();
     });
+    await this.audit.record(
+      actorOf(viewer),
+      "player.change",
+      entry.name,
+      entry.name === oldName ? entry.game : `Was ${oldName}`,
+    );
   }
 
-  private async findEntry(
+  /** Everyone has their own ones, and the admin all of them. */
+  private async findOwnEntry(
+    { isAdmin, playerId }: Viewer,
     id: string,
     entryId: number,
-  ): Promise<{ userId: string; yaml: string }> {
+  ): Promise<{ name: string; game: string; yaml: string }> {
+    await this.rooms.find(id);
     const entry = await this.database
       .selectFrom("roomEntry")
-      .select(["userId", "yaml"])
+      .select(["playerId", "name", "game", "yaml"])
       .where("roomId", "=", id)
       .where("id", "=", entryId)
       .executeTakeFirst();
     if (!entry) throw new NotFoundException("These settings no longer exist.");
-    return entry;
-  }
-
-  private async findAllowedEntry(
-    account: Account,
-    id: string,
-    entryId: number,
-  ): Promise<{ yaml: string }> {
-    const entry = await this.findEntry(id, entryId);
-    if (
-      entry.userId !== account.id &&
-      !(await this.rooms.canManage(account, await this.rooms.find(id)))
-    ) {
+    if (!isAdmin && entry.playerId !== playerId) {
       throw new ForbiddenException("These are someone else's settings.");
     }
     return entry;
   }
 
-  async read(account: Account, id: string, entryId: number): Promise<string> {
-    return (await this.findAllowedEntry(account, id, entryId)).yaml;
+  async read(viewer: Viewer, id: string, entryId: number): Promise<string> {
+    return (await this.findOwnEntry(viewer, id, entryId)).yaml;
   }
 
-  async remove(account: Account, id: string, entryId: number): Promise<void> {
-    await this.findAllowedEntry(account, id, entryId);
+  async remove(viewer: Viewer, id: string, entryId: number): Promise<void> {
+    const { name, game } = await this.findOwnEntry(viewer, id, entryId);
     await this.database.transaction().execute(async (transaction) => {
       await this.lockLobby(transaction, id);
       await transaction
@@ -239,36 +258,37 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
         .where("id", "=", entryId)
         .execute();
     });
+    await this.audit.record(actorOf(viewer), "player.remove", name, game);
   }
 
-  /** For all games of the account. */
   async setReady(
-    account: Account,
+    viewer: Viewer,
     id: string,
+    entryId: number,
     isReady: boolean,
   ): Promise<void> {
+    await this.findOwnEntry(viewer, id, entryId);
     await this.database.transaction().execute(async (transaction) => {
       await this.lockLobby(transaction, id);
       await transaction
         .updateTable("roomEntry")
         .set({ isReady })
-        .where("roomId", "=", id)
-        .where("userId", "=", account.id)
+        .where("id", "=", entryId)
         .execute();
     });
   }
 
   // Making the game
 
-  async generate(account: Account, id: string): Promise<void> {
-    const room: Room = await this.rooms.findManaged(account, id);
+  async generate(id: string): Promise<void> {
+    const room: Room = await this.rooms.find(id);
     const players: string[] = await this.database
       .transaction()
       .execute(async (transaction): Promise<string[]> => {
         await this.lockLobby(transaction, id);
         const entries = await transaction
           .selectFrom("roomEntry")
-          .select(["userId", "yaml", "isReady"])
+          .select(["playerId", "yaml", "isReady"])
           .where("roomId", "=", id)
           .orderBy("id")
           .execute();
@@ -282,9 +302,8 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
           .updateTable("room")
           .set({
             stage: "generating",
-            // Kept apart, as an account could be deleted in the meantime.
             generation: JSON.stringify({
-              userIds: entries.map(({ userId }): string => userId),
+              playerIds: entries.map(({ playerId }): string => playerId),
               problem: null,
               log: null,
             }),
@@ -297,21 +316,21 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     this.following.delete(id);
     try {
       await this.runner.forgetGeneration(id);
-      await this.runner.generate(id, this.rooms.address(room), players);
+      await this.runner.generate(id, this.rooms.address(), players);
     } catch (error: unknown) {
       await this.reopen(id, "The game couldn't be made. Try again.", null);
       throw error;
     }
     this.follow(id);
-    await this.audit.record(account, "room.generate", room.name);
+    await this.audit.record("admin", "room.generate", room.name);
   }
 
-  async cancel(account: Account, id: string): Promise<void> {
-    const { name }: Room = await this.rooms.findManaged(account, id);
+  async cancel(id: string): Promise<void> {
+    const { name }: Room = await this.rooms.find(id);
     // First, so that nothing that still ends can open the room.
-    await this.reopen(id, "Someone who manages the room stopped it.", null);
+    await this.reopen(id, "The admin stopped it.", null);
     await this.runner.forgetGeneration(id);
-    await this.audit.record(account, "room.cancel", name);
+    await this.audit.record("admin", "room.cancel", name);
   }
 
   private async reopen(
@@ -323,7 +342,7 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
       .updateTable("room")
       .set({
         stage: "lobby",
-        generation: JSON.stringify({ userIds: [], problem, log }),
+        generation: JSON.stringify({ playerIds: [], problem, log }),
       })
       .where("id", "=", id)
       .where("stage", "=", "generating")
@@ -387,26 +406,19 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
         .where("stage", "=", "generating")
         .returning("generation")
         .executeTakeFirst();
-      const userIds: string[] = room?.generation?.userIds ?? [];
-      if (userIds.length === 0) return;
-      const known = await transaction
-        .selectFrom("user")
-        .select("id")
-        .where("id", "in", userIds)
+      const playerIds: string[] = room?.generation?.playerIds ?? [];
+      if (playerIds.length === 0) return;
+      await transaction
+        .insertInto("roomPlayer")
+        .values(
+          // The slots are in the order of the entries.
+          playerIds.map((playerId: string, index: number) => ({
+            roomId: id,
+            slot: index + 1,
+            playerId,
+          })),
+        )
         .execute();
-      // The slots are in the order of the entries.
-      const players = userIds
-        .map((userId: string, index: number) => ({
-          roomId: id,
-          slot: index + 1,
-          userId,
-        }))
-        .filter(({ userId }): boolean =>
-          known.some((user): boolean => user.id === userId),
-        );
-      if (players.length > 0) {
-        await transaction.insertInto("roomPlayer").values(players).execute();
-      }
     });
   }
 }

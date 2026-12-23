@@ -35,6 +35,7 @@ COPY generator.py ./
 RUN python -m compileall -q . || true
 # Tries every game, so that players only see the ones that work.
 RUN python generator.py try && rm -rf /tmp/*
+COPY analyze.py ./
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 1000
 CMD ["python", "generator.py", "generate"]

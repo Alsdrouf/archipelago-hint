@@ -15,7 +15,7 @@ export const canUsePasskeys = (): boolean => browserSupportsWebAuthn();
 const PROBLEMS: Readonly<Record<string, string>> = {
   NotAllowedError: "It was cancelled, took too long, or no passkey was found.",
   AbortError: "It was cancelled.",
-  InvalidStateError: "This device already has a passkey for this account.",
+  InvalidStateError: "This device already has a passkey for this website.",
   SecurityError: "Passkeys only work at the usual address of this website.",
 };
 
@@ -42,10 +42,7 @@ export async function signInWithPasskey(): Promise<void> {
   });
 }
 
-export async function addPasskey(
-  name: string,
-  username: string,
-): Promise<void> {
+export async function addPasskey(name: string): Promise<void> {
   const options = (await callApi(
     "GET",
     "/auth/passkey/generate-register-options",
@@ -55,7 +52,7 @@ export async function addPasskey(
       optionsJSON: {
         ...options,
         // What the device shows when choosing between passkeys.
-        user: { ...options.user, name: username, displayName: username },
+        user: { ...options.user, name: "Admin", displayName: "Admin" },
       },
     }),
   );
