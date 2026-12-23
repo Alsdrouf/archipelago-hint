@@ -9,3 +9,11 @@ export function PartLoader(): ReactElement {
     </Center>
   );
 }
+
+/**
+ * For a pop-up whose code is still loading. Without this, React would hide what is
+ * around the pop-up until then.
+ */
+export function NoLoader(): null {
+  return null;
+}

@@ -17,6 +17,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { Breadcrumb } from "@/components/breadcrumb";
 import { CopyText } from "@/components/copy-text";
+import { NoLoader } from "@/components/part-loader";
 import { KeptRooms } from "@/components/rooms/kept-rooms";
 import { RoomControls } from "@/components/rooms/room-controls";
 import { RoomLobby } from "@/components/rooms/room-lobby";
@@ -25,10 +26,12 @@ import { RoomStateBadge } from "@/components/rooms/room-state-badge";
 import { useSite } from "@/lib/site-store";
 import { useApi, type ApiData } from "@/lib/use-api";
 
-const CreateRoomModal = dynamic(() =>
-  import("@/components/rooms/create-room-modal").then(
-    ({ CreateRoomModal }) => CreateRoomModal,
-  ),
+const CreateRoomModal = dynamic(
+  () =>
+    import("@/components/rooms/create-room-modal").then(
+      ({ CreateRoomModal }) => CreateRoomModal,
+    ),
+  { loading: NoLoader },
 );
 
 const REFRESH_MS = 3000;

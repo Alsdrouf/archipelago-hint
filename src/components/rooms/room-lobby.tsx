@@ -25,10 +25,15 @@ import dynamic from "next/dynamic";
 import { useState, type ChangeEvent, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
+import { NoLoader } from "@/components/part-loader";
 import { callApi, errorMessage } from "@/lib/api";
 
-const EntryModal = dynamic(() =>
-  import("@/components/rooms/entry-modal").then(({ EntryModal }) => EntryModal),
+const EntryModal = dynamic(
+  () =>
+    import("@/components/rooms/entry-modal").then(
+      ({ EntryModal }) => EntryModal,
+    ),
+  { loading: NoLoader },
 );
 
 type RoomLobbyProps = {

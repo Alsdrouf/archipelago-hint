@@ -23,14 +23,17 @@ import dynamic from "next/dynamic";
 import { useState, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
+import { NoLoader } from "@/components/part-loader";
 import { callApi, errorMessage } from "@/lib/api";
 import { formatBytes, formatTime } from "@/lib/format";
 import type { ApiData } from "@/lib/use-api";
 
-const ReviewModal = dynamic(() =>
-  import("@/components/games/review-modal").then(
-    ({ ReviewModal }) => ReviewModal,
-  ),
+const ReviewModal = dynamic(
+  () =>
+    import("@/components/games/review-modal").then(
+      ({ ReviewModal }) => ReviewModal,
+    ),
+  { loading: NoLoader },
 );
 
 const STATES: Record<ApworldState, { label: string; color: string }> = {

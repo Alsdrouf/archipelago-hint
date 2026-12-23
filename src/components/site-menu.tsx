@@ -7,11 +7,14 @@ import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useEffect, useState, type ReactElement } from "react";
 
+import { NoLoader } from "@/components/part-loader";
 import { callApi } from "@/lib/api";
 import { useSite } from "@/lib/site-store";
 
-const SignInModal = dynamic(() =>
-  import("@/components/sign-in-modal").then(({ SignInModal }) => SignInModal),
+const SignInModal = dynamic(
+  () =>
+    import("@/components/sign-in-modal").then(({ SignInModal }) => SignInModal),
+  { loading: NoLoader },
 );
 
 type PageLink = { label: string; path: string };
