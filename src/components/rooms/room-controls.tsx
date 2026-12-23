@@ -3,6 +3,7 @@
 import type {
   RoomDetails,
   RoomManagement,
+  RoomPlayer,
   RoomStateChange,
 } from "@api/contract";
 import { Alert, Button, Group, Paper, Stack, Tabs, Title } from "@mantine/core";
@@ -10,6 +11,7 @@ import { useDisclosure } from "@mantine/hooks";
 import { useState, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
+import { ReopenModal } from "@/components/rooms/reopen-modal";
 import { RoomBackups } from "@/components/rooms/room-backups";
 import { RoomConsole } from "@/components/rooms/room-console";
 import { RoomDiscord } from "@/components/rooms/room-discord";
@@ -34,7 +36,12 @@ export function RoomControls({
   const [sending, setSending] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, remove] = useDisclosure(false);
+  const [reopening, reopen] = useDisclosure(false);
   const hasGame: boolean = room.lobby === null;
+  /** Not for a game that was made elsewhere, as its settings aren't here. */
+  const canReopen: boolean = room.players.some(
+    ({ settingsId }: RoomPlayer): boolean => settingsId !== null,
+  );
   const isRunning: boolean = room.state === "running";
 
   async function run(action: Action): Promise<void> {
@@ -74,6 +81,11 @@ export function RoomControls({
             {isRunning && button("restart", "Restart")}
             {/* A room that sleeps would otherwise wake up again. */}
             {hasGame && room.state !== "stopped" && button("stop", "Stop")}
+            {canReopen && (
+              <Button size="compact-sm" variant="default" onClick={reopen.open}>
+                Back to the lobby
+              </Button>
+            )}
             <Button
               size="compact-sm"
               variant="light"
@@ -99,7 +111,11 @@ export function RoomControls({
             )}
           </Tabs.List>
           <Tabs.Panel value="console">
-            <RoomConsole roomId={room.id} state={room.state} />
+            <RoomConsole
+              roomId={room.id}
+              state={room.state}
+              players={room.players}
+            />
           </Tabs.Panel>
           <Tabs.Panel value="settings">
             <RoomSettingsForm
@@ -119,6 +135,9 @@ export function RoomControls({
           </Tabs.Panel>
         </Tabs>
       </Stack>
+      {reopening && (
+        <ReopenModal room={room} onClose={reopen.close} onDone={onChange} />
+      )}
       {deleting && (
         <ConfirmModal
           confirmation={{

@@ -59,6 +59,7 @@ export const AUDIT_KINDS = {
     "room.generate",
     "room.generate-failed",
     "room.cancel",
+    "room.reopen",
     "room.start",
     "room.stop",
     "room.restart",
@@ -310,6 +311,9 @@ export type NewLobby = {
   gamesPerPlayer: number;
   previous: PreviousRoom;
 };
+
+/** POST /api/rooms/:id/lobby */
+export type RoomReopening = { previous: PreviousRoom };
 
 /** GET /api/rooms/:id/entries/:entry, and the body to add or replace one. */
 export type EntryYaml = { yaml: string };

@@ -216,7 +216,7 @@ The page has the address for the players' games, their files, and a button that 
 hints as one of them. The admin also finds there:
 
 - start, stop and restart
-- the server's console, with its commands
+- the server's console, with its commands, and colors for players, items and locations
 - "Manage" next to each player, to release or collect, give an item, tell where an item is
   or give a free hint
 - the name, password, hint cost, and the release, collect and remaining rules
@@ -230,6 +230,10 @@ hints as one of them. The admin also finds there:
 Only one game can be played at a time. When the admin starts a new one, the website asks
 whether to delete the previous one or to keep it. Kept games are listed on the same page,
 and go on where they were when the admin opens them again.
+
+When someone wants another game or other settings after all, "Back to the lobby" keeps the
+players and all of their settings. Whoever wants to changes theirs, and then the admin
+makes the game again. The game from before is deleted, or kept if the admin prefers that.
 
 When nobody is connected for two hours, the room goes to sleep, and wakes up when someone
 connects. When the admin stopped it, only the admin can start it.

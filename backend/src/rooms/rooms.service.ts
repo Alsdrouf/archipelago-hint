@@ -292,6 +292,55 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     return id;
   }
 
+  /**
+   * Another lobby with the same players and settings takes the place of a game, so
+   * that some can change theirs. Nothing of the old game is left in it.
+   */
+  async reopenLobby(id: string, previous: PreviousRoom): Promise<string> {
+    const { name, gamesPerPlayer, settings }: Room = await this.findGame(id);
+    const newRoomId: string = newId();
+    await this.replaceCurrent(previous, async (transaction, replaced) => {
+      if (replaced?.id !== id) {
+        throw new ConflictException("Another room was opened in the meantime.");
+      }
+      const entries = await transaction
+        .selectFrom("roomEntry")
+        .select(["playerId", "name", "game", "yaml", "isReady"])
+        .where("roomId", "=", id)
+        .orderBy("id")
+        .execute();
+      if (entries.length === 0) {
+        throw new ConflictException(
+          "This game was made elsewhere, so the settings of its players aren't here.",
+        );
+      }
+      await transaction
+        .insertInto("room")
+        .values({
+          id: newRoomId,
+          name,
+          isCurrent: true,
+          enabled: false,
+          stage: "lobby",
+          gamesPerPlayer,
+          game: JSON.stringify(NO_GAME),
+          settings: JSON.stringify(settings),
+        })
+        .execute();
+      await transaction
+        .insertInto("roomEntry")
+        .values(entries.map((entry) => ({ ...entry, roomId: newRoomId })))
+        .execute();
+    });
+    await this.audit.record(
+      "admin",
+      "room.reopen",
+      name,
+      previous === "keep" ? "Kept the previous game" : null,
+    );
+    return newRoomId;
+  }
+
   async create(
     name: string,
     game: Readable,
@@ -339,7 +388,10 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   /** Makes place for another current room, which the action adds or changes. */
   private async replaceCurrent(
     previous: PreviousRoom,
-    action: (transaction: Transaction<Database>) => Promise<unknown>,
+    action: (
+      transaction: Transaction<Database>,
+      replaced: Room | undefined,
+    ) => Promise<unknown>,
   ): Promise<void> {
     const old: Room | undefined = await this.database
       .transaction()
@@ -361,7 +413,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
             .where("id", "=", replaced.id)
             .execute();
         }
-        await action(transaction);
+        await action(transaction, replaced);
         return replaced;
       });
     if (!old) return;

@@ -43,6 +43,7 @@ const ACTIONS: Record<AuditAction, string> = {
   "room.generate": "Game generation started",
   "room.generate-failed": "Game generation failed",
   "room.cancel": "Game generation stopped",
+  "room.reopen": "Back to the lobby",
   "room.start": "Room started",
   "room.stop": "Room stopped",
   "room.restart": "Room restarted",

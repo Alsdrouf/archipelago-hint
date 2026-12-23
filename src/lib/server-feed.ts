@@ -14,6 +14,8 @@ export type FeedPartKind =
   | "useful"
   | "trap"
   | "filler"
+  /** When nothing tells how important it is. */
+  | "item"
   | "location"
   | "entrance";
 

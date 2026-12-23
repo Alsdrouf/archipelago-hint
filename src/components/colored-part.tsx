@@ -15,6 +15,7 @@ export const PART_STYLES: Record<
   useful: { color: "var(--mantine-color-indigo-text)", title: "Useful item" },
   trap: { color: "var(--mantine-color-red-text)", title: "Trap" },
   filler: { color: "var(--mantine-color-cyan-text)", title: "Filler item" },
+  item: { color: "var(--mantine-color-cyan-text)", title: "Item" },
   location: { color: "var(--mantine-color-green-text)", title: "Location" },
   entrance: { color: "var(--mantine-color-blue-text)", title: "Entrance" },
 };

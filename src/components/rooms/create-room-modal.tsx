@@ -15,7 +15,6 @@ import {
   Group,
   Modal,
   NumberInput,
-  Radio,
   SegmentedControl,
   Stack,
   Text,
@@ -28,6 +27,7 @@ import {
   type SubmitEvent,
 } from "react";
 
+import { PreviousChoice } from "@/components/rooms/previous-choice";
 import { callApi, errorMessage } from "@/lib/api";
 
 /** Whether players still add their settings, or there is a game already. */
@@ -152,27 +152,12 @@ export function CreateRoomModal({
           )}
           {error !== null && <Alert color="red">{error}</Alert>}
           {current !== null && (
-            <Radio.Group<PreviousRoom>
-              label={`What happens to “${current.name}”?`}
-              description="Only one game can be played at a time."
+            <PreviousChoice
+              name={current.name}
               value={previous}
+              disabled={sending}
               onChange={setPrevious}
-            >
-              <Stack gap="xs" mt="xs">
-                <Radio
-                  value="keep"
-                  disabled={sending}
-                  label="Keep it"
-                  description="It stops, and you can go back to it later."
-                />
-                <Radio
-                  value="delete"
-                  disabled={sending}
-                  label="Delete it"
-                  description="Its progress and backups are gone for good."
-                />
-              </Stack>
-            </Radio.Group>
+            />
           )}
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose} disabled={sending}>

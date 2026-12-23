@@ -11,6 +11,7 @@ import { PlayerGoalText } from "@/components/player-goal-text";
 import { PlayerActions } from "@/components/rooms/player-actions";
 import { RoomFiles } from "@/components/rooms/room-files";
 import { DEFAULT_TAB } from "@/lib/room-paths";
+import { playerColor } from "@/lib/player-colors";
 import { openRoom } from "@/lib/saved-connection";
 import { closeSession } from "@/lib/session-store";
 
@@ -70,7 +71,11 @@ export function RoomPlayers({
               return (
                 <Table.Tr key={player.slot}>
                   <Table.Td>
-                    <Text size="sm" {...(isOwn && { fw: 700 })}>
+                    <Text
+                      size="sm"
+                      fw={isOwn ? 700 : 500}
+                      c={playerColor(player)}
+                    >
                       {player.name}
                     </Text>
                     {isOwn && (

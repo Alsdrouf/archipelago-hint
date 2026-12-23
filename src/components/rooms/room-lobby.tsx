@@ -27,6 +27,7 @@ import { useState, type ChangeEvent, type ReactElement } from "react";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { NoLoader } from "@/components/part-loader";
 import { callApi, errorMessage } from "@/lib/api";
+import { playerColor } from "@/lib/player-colors";
 
 const EntryModal = dynamic(
   () =>
@@ -131,71 +132,78 @@ export function RoomLobby({
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {lobby.entries.map((entry: LobbyEntry): ReactElement => {
-                  const { isOwn, isReady } = entry;
-                  const canChange: boolean =
-                    !isGenerating && (isOwn || isAdmin);
-                  return (
-                    <Table.Tr key={entry.id}>
-                      <Table.Td>
-                        <Text size="sm" {...(isOwn && { fw: 700 })}>
-                          {entry.name}
-                        </Text>
-                        {isOwn && (
-                          <Text size="xs" c="dimmed">
-                            You
-                          </Text>
-                        )}
-                      </Table.Td>
-                      <Table.Td>{entry.game}</Table.Td>
-                      <Table.Td>
-                        {canChange ? (
-                          <Switch
-                            aria-label={`${entry.name} is ready`}
-                            label={isReady ? "Ready" : "Not yet"}
-                            checked={isReady}
-                            disabled={sending}
-                            onChange={(
-                              event: ChangeEvent<HTMLInputElement>,
-                            ): void =>
-                              setReady(entry, event.currentTarget.checked)
-                            }
-                          />
-                        ) : (
-                          <Badge
-                            variant="light"
-                            color={isReady ? "green" : "gray"}
+                {lobby.entries.map(
+                  (entry: LobbyEntry, index: number): ReactElement => {
+                    const { isOwn, isReady } = entry;
+                    const canChange: boolean =
+                      !isGenerating && (isOwn || isAdmin);
+                    return (
+                      <Table.Tr key={entry.id}>
+                        <Table.Td>
+                          <Text
+                            size="sm"
+                            fw={isOwn ? 700 : 500}
+                            // The slots of the game are in this order.
+                            c={playerColor({ slot: index + 1 })}
                           >
-                            {isReady ? "Ready" : "Not yet"}
-                          </Badge>
-                        )}
-                      </Table.Td>
-                      <Table.Td>
-                        {canChange && (
-                          <Group gap="xs" justify="flex-end" wrap="nowrap">
-                            <Button
-                              size="compact-sm"
-                              variant="default"
-                              aria-label={`Change the settings of ${entry.name}`}
-                              onClick={(): void => setEditing(entry)}
+                            {entry.name}
+                          </Text>
+                          {isOwn && (
+                            <Text size="xs" c="dimmed">
+                              You
+                            </Text>
+                          )}
+                        </Table.Td>
+                        <Table.Td>{entry.game}</Table.Td>
+                        <Table.Td>
+                          {canChange ? (
+                            <Switch
+                              aria-label={`${entry.name} is ready`}
+                              label={isReady ? "Ready" : "Not yet"}
+                              checked={isReady}
+                              disabled={sending}
+                              onChange={(
+                                event: ChangeEvent<HTMLInputElement>,
+                              ): void =>
+                                setReady(entry, event.currentTarget.checked)
+                              }
+                            />
+                          ) : (
+                            <Badge
+                              variant="light"
+                              color={isReady ? "green" : "gray"}
                             >
-                              Change
-                            </Button>
-                            <Button
-                              size="compact-sm"
-                              variant="subtle"
-                              color="gray"
-                              aria-label={`Remove ${entry.name}`}
-                              onClick={(): void => setRemoving(entry)}
-                            >
-                              Remove
-                            </Button>
-                          </Group>
-                        )}
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
+                              {isReady ? "Ready" : "Not yet"}
+                            </Badge>
+                          )}
+                        </Table.Td>
+                        <Table.Td>
+                          {canChange && (
+                            <Group gap="xs" justify="flex-end" wrap="nowrap">
+                              <Button
+                                size="compact-sm"
+                                variant="default"
+                                aria-label={`Change the settings of ${entry.name}`}
+                                onClick={(): void => setEditing(entry)}
+                              >
+                                Change
+                              </Button>
+                              <Button
+                                size="compact-sm"
+                                variant="subtle"
+                                color="gray"
+                                aria-label={`Remove ${entry.name}`}
+                                onClick={(): void => setRemoving(entry)}
+                              >
+                                Remove
+                              </Button>
+                            </Group>
+                          )}
+                        </Table.Td>
+                      </Table.Tr>
+                    );
+                  },
+                )}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>

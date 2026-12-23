@@ -4,6 +4,7 @@ import {
   COMMAND_MAX,
   type LogLine,
   type LogResponse,
+  type RoomPlayer,
   type RoomState,
 } from "@api/contract";
 import {
@@ -17,7 +18,9 @@ import {
   TextInput,
 } from "@mantine/core";
 import {
+  memo,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -26,22 +29,73 @@ import {
   type SubmitEvent,
 } from "react";
 
+import { ColoredPart } from "@/components/colored-part";
 import { callApi, errorMessage } from "@/lib/api";
+import {
+  createLineReader,
+  type ConsoleLine,
+  type ConsolePlayer,
+  type LineLevel,
+} from "@/lib/console-line";
+import type { FeedPart } from "@/lib/server-feed";
 
 const REFRESH_MS = 1500;
 const MAX_LINES = 1000;
 /** How close to the end still counts as reading along. */
 const NEAR_END_PX = 40;
 
+/** Numbered, as lines can be printed at the very same time. */
+type ShownLine = { number: number; text: string };
+
+const LEVEL_COLORS: Record<LineLevel, string | undefined> = {
+  error: "var(--mantine-color-red-text)",
+  warning: "light-dark(#8a5a00, #ffd43b)",
+  routine: "dimmed",
+  normal: undefined,
+};
+
+/** One line. Only new ones render, as there can be a thousand. */
+const Line = memo(function Line({
+  text,
+  read,
+}: {
+  text: string;
+  read: (text: string) => ConsoleLine;
+}): ReactElement {
+  const { level, parts }: ConsoleLine = read(text);
+  return (
+    <Text span inherit c={LEVEL_COLORS[level]}>
+      {parts.map((part: FeedPart, index: number): ReactElement => (
+        <ColoredPart key={index} {...part} />
+      ))}
+      {"\n"}
+    </Text>
+  );
+});
+
 /** What the server of a room prints, and a box to type commands in. */
 export function RoomConsole({
   roomId,
   state,
+  players,
 }: {
   roomId: string;
   state: RoomState;
+  players: readonly RoomPlayer[];
 }): ReactElement {
-  const [lines, setLines] = useState<LogLine[]>([]);
+  const [lines, setLines] = useState<ShownLine[]>([]);
+  // As text, since the players are loaded again and again but stay the same.
+  const names: string = JSON.stringify(
+    players.map(({ slot, name }: RoomPlayer): ConsolePlayer => ({
+      slot,
+      name,
+    })),
+  );
+  const read = useMemo(
+    (): ((text: string) => ConsoleLine) =>
+      createLineReader(JSON.parse(names) as ConsolePlayer[]),
+    [names],
+  );
   const [error, setError] = useState<string | null>(null);
   const [command, setCommand] = useState<string>("");
   const [sending, setSending] = useState<boolean>(false);
@@ -52,6 +106,7 @@ export function RoomConsole({
   useEffect((): (() => void) => {
     const controller: AbortController = new AbortController();
     let after: string = "";
+    let count: number = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function load(): Promise<void> {
@@ -65,8 +120,11 @@ export function RoomConsole({
           const isFirst: boolean = after === "";
           after = added.at(-1)?.id ?? after;
           if (added.length > 0) {
-            setLines((current: LogLine[]): LogLine[] =>
-              [...(isFirst ? [] : current), ...added].slice(-MAX_LINES),
+            const numbered: ShownLine[] = added.map(
+              ({ text }: LogLine): ShownLine => ({ number: count++, text }),
+            );
+            setLines((current: ShownLine[]): ShownLine[] =>
+              [...(isFirst ? [] : current), ...numbered].slice(-MAX_LINES),
             );
           }
           setError(null);
@@ -125,7 +183,9 @@ export function RoomConsole({
           style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
         >
           {lines.length > 0
-            ? lines.map(({ text }: LogLine): string => text).join("\n")
+            ? lines.map(({ number, text }: ShownLine): ReactElement => (
+                <Line key={number} text={text} read={read} />
+              ))
             : "Nothing yet. It starts over each time the room starts."}
         </Code>
       </ScrollArea>

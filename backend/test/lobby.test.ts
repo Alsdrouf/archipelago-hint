@@ -7,6 +7,7 @@ import type {
   GameChoice,
   LobbyEntry,
   RoomDetails,
+  RoomSummary,
 } from "../src/contract.js";
 import {
   GAME,
@@ -316,6 +317,55 @@ await describe("lobbies", () => {
     assert.equal(await generate(), 202);
     await wait(1200);
     assert.equal((await admin.room()).state, "generating");
+  });
+
+  void test("a finished game can go back to its lobby", async () => {
+    await add(alice, "A");
+    await add(bob, "B");
+    await ready(alice, "A");
+    const { id: b }: LobbyEntry = await entry("B");
+    const oldPath: string = path;
+    const back = (visitor: Visitor, body: object): Promise<Response> =>
+      visitor.send("POST", `${path}/lobby`, body);
+    assert.equal((await back(admin, { previous: "keep" })).status, 409);
+    await admin.send("POST", `${path}/generation`, { notReady: [b] });
+    generations.set(path.split("/")[2] ?? "", { state: "done", game: GAME });
+    await waitForState("sleeping");
+
+    assert.equal((await back(alice, { previous: "keep" })).status, 401);
+    assert.equal((await back(admin, {})).status, 400);
+    const response: Response = await back(admin, { previous: "keep" });
+    assert.equal(response.status, 201);
+    const { id } = (await response.json()) as { id: string };
+    path = `/rooms/${id}`;
+    const { state, name, players, lobby }: RoomDetails = await alice.room();
+    assert.deepEqual([state, name, players], ["lobby", "Lobby", []]);
+    assert.deepEqual(
+      lobby?.entries.map((one) => [one.name, one.isReady, one.isOwn]),
+      [
+        ["A", true, true],
+        ["B", false, false],
+      ],
+    );
+    // Only their own can change, and the others stay.
+    const change = async (visitor: Visitor): Promise<number> =>
+      (await visitor.send("PUT", await pathOf("B"), { yaml: "C" })).status;
+    assert.equal(await change(alice), 403);
+    assert.equal(await change(bob), 204);
+    await ready(bob, "C");
+    assert.equal(await generate(), 202);
+    assert.deepEqual(generated.at(-1), ["A", "C"]);
+
+    // The game that was kept is as it was.
+    assert.equal((await admin.send("POST", `${oldPath}/open`)).status, 204);
+    const kept: RoomDetails = await bob.room();
+    assert.equal(kept.players.length, 2);
+    assert.equal(kept.players.filter(({ isOwn }) => isOwn).length, 1);
+
+    path = oldPath;
+    assert.equal((await back(admin, { previous: "delete" })).status, 201);
+    const rooms: RoomSummary[] = await admin.json("GET", "/rooms");
+    assert.ok(!rooms.some((room) => oldPath.endsWith(room.id)));
   });
 
   void test("other websites can't add settings for someone", async () => {

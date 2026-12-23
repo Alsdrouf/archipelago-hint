@@ -33,6 +33,7 @@ import type {
   LogResponse,
   CurrentRoomResponse,
   RoomChange,
+  RoomReopening,
   RoomStateChange,
   RoomSummary,
 } from "../contract.js";
@@ -49,6 +50,9 @@ const changeBody: z.ZodType<RoomChange> = z.strictObject({
   name: roomName.optional(),
   gamesPerPlayer: gamesPerPlayer.optional(),
   settings: roomSettings.optional(),
+});
+const reopenBody: z.ZodType<RoomReopening> = z.strictObject({
+  previous: previousRoom,
 });
 const stateBody: z.ZodType<RoomStateChange> = z.strictObject({
   action: z.enum(["start", "stop", "restart"]),
@@ -107,6 +111,16 @@ export class RoomsController {
   @HttpCode(204)
   open(@Param("id") id: string): Promise<void> {
     return this.rooms.open(id);
+  }
+
+  @Post(":id/lobby")
+  async reopen(
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ): Promise<{ id: string }> {
+    return {
+      id: await this.rooms.reopenLobby(id, parse(reopenBody, body).previous),
+    };
   }
 
   @Patch(":id")
