@@ -45,6 +45,8 @@ function subjectColor(about: FilterSubject): string {
       return PART_STYLES[about.kind].color;
     case "player":
       return playerColor(about);
+    case "color":
+      return about.color;
     case "other":
       return "var(--mantine-color-blue-text)";
   }

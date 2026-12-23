@@ -31,6 +31,20 @@ export type QuerySubject = {
 };
 
 type Test = (subject: QuerySubject) => boolean;
+
+/** Makes something of a query, such as a test, from its parts. */
+export type QueryBuilder<T> = {
+  all: (parts: T[]) => T;
+  some: (parts: T[]) => T;
+  not: (part: T) => T;
+  word: (text: string) => T;
+  /** Null when the value can never be right. */
+  filter: (field: QueryField, value: QueryValue) => T | null;
+};
+
+export type BuiltQuery<T> =
+  { ok: true; result: T } | { ok: false; message: string };
+
 type HintTest = (hint: LinkedHint) => boolean;
 
 type Token = {
@@ -42,23 +56,23 @@ type Token = {
   closed: boolean;
 };
 
-type Field = {
+export type QueryField = {
   name: string;
   description: string;
   /** Returns null when the value can never be right. */
-  test: (value: Value, context: QueryContext) => Test | null;
+  test: (value: QueryValue, context: QueryContext) => Test | null;
   values: (context: QueryContext) => QueryOption[];
   /** What a value stands for, if it has a colour of its own. */
-  describe?: (value: Value, context: QueryContext) => FilterSubject;
+  describe?: (value: QueryValue, context: QueryContext) => FilterSubject;
 };
 
 /** The filters of a table, and the texts that plain words are looked for in. */
 export type QueryLanguage = {
-  fields: readonly Field[];
+  fields: readonly QueryField[];
   texts: (subject: QuerySubject) => readonly (string | undefined)[];
 };
 
-type Value = { text: string; quoted: boolean };
+export type QueryValue = { text: string; quoted: boolean };
 
 /** A piece of the query as typed. All pieces together are the whole text. */
 export type QueryPart =
@@ -77,9 +91,10 @@ export type FilterSubject =
   | { type: "status"; state: HintState | CheckState }
   | { type: "kind"; kind: ItemKind }
   | { type: "player"; slot: number }
+  | { type: "color"; color: string }
   | { type: "other" };
 
-type QueryOption = { value: string; description?: string };
+export type QueryOption = { value: string; description?: string };
 
 /** The connected player. The alias is the same as the name if none is set. */
 export type QuerySelf = { slot: number; name: string; alias: string };
@@ -151,7 +166,7 @@ function equals(a: string, b: string): boolean {
 /** Accepts the start of a word, so that results follow the typing. */
 function pickValue<T extends string>(
   options: readonly { value: T }[],
-  { text }: Value,
+  { text }: QueryValue,
 ): T | undefined {
   return options.find(({ value }: { value: T }): boolean =>
     value.startsWith(text.toLowerCase()),
@@ -159,7 +174,7 @@ function pickValue<T extends string>(
 }
 
 /** "me" is short for the connected player's own name. */
-function isSelf({ text, quoted }: Value, { self }: QueryContext): boolean {
+function isSelf({ text, quoted }: QueryValue, { self }: QueryContext): boolean {
   return (
     (!quoted && equals(text, "me")) ||
     equals(text, self.name) ||
@@ -169,10 +184,10 @@ function isSelf({ text, quoted }: Value, { self }: QueryContext): boolean {
 
 /** Matches a player by "me", their full name, or else part of their name. */
 function playerTest(
-  value: Value,
+  value: QueryValue,
   context: QueryContext,
 ): (player: HintPlayer) => boolean {
-  const { text }: Value = value;
+  const { text }: QueryValue = value;
   const { players, self }: QueryContext = context;
   if (isSelf(value, context)) {
     return (player: HintPlayer): boolean =>
@@ -212,7 +227,10 @@ const onHint =
   ({ hint }: QuerySubject): boolean =>
     hint !== undefined && test(hint);
 
-function describePlayer(value: Value, context: QueryContext): FilterSubject {
+function describePlayer(
+  value: QueryValue,
+  context: QueryContext,
+): FilterSubject {
   const slot: number | undefined = isSelf(value, context)
     ? context.self.slot
     : context.players.find((player: HintPlayer): boolean =>
@@ -224,18 +242,18 @@ function describePlayer(value: Value, context: QueryContext): FilterSubject {
 function statusField<State extends HintState | CheckState>(
   description: string,
   statuses: readonly StatusOption<State>[],
-): Field {
+): QueryField {
   return {
     name: "status",
     description,
-    test: (value: Value): Test | null => {
+    test: (value: QueryValue): Test | null => {
       const status: State | "any" | undefined = pickValue(statuses, value);
       if (!status) return null;
       return ({ state }: QuerySubject): boolean =>
         status === "any" || state === status;
     },
     values: (): QueryOption[] => [...statuses],
-    describe: (value: Value): FilterSubject => {
+    describe: (value: QueryValue): FilterSubject => {
       const state: State | "any" | undefined = pickValue(statuses, value);
       return state && state !== "any"
         ? { type: "status", state }
@@ -244,12 +262,12 @@ function statusField<State extends HintState | CheckState>(
   };
 }
 
-function booleanField(
+export function booleanField(
   name: string,
   description: string,
   descriptions: { true: string; false: string },
   test: Test,
-): Field {
+): QueryField {
   const options: readonly { value: "true" | "false"; description: string }[] = [
     { value: "true", description: descriptions.true },
     { value: "false", description: descriptions.false },
@@ -257,7 +275,7 @@ function booleanField(
   return {
     name,
     description,
-    test: (value: Value): Test | null => {
+    test: (value: QueryValue): Test | null => {
       const wanted: "true" | "false" | undefined = pickValue(options, value);
       if (!wanted) return null;
       return (subject: QuerySubject): boolean =>
@@ -271,11 +289,11 @@ function playerField(
   name: string,
   description: string,
   getPlayer: (subject: QuerySubject) => HintPlayer | undefined,
-): Field {
+): QueryField {
   return {
     name,
     description,
-    test: (value: Value, context: QueryContext): Test => {
+    test: (value: QueryValue, context: QueryContext): Test => {
       const matches: (player: HintPlayer) => boolean = playerTest(
         value,
         context,
@@ -290,49 +308,49 @@ function playerField(
   };
 }
 
-const IS_BLOCKING: Field = booleanField(
+const IS_BLOCKING: QueryField = booleanField(
   "isBlocking",
   "Whether other hints wait for it",
   { true: "Other hints wait for it", false: "Nothing waits for it" },
   onHint(({ unlocks }: LinkedHint): boolean => unlocks > 0),
 );
 
-const IS_HINTED: Field = booleanField(
+const IS_HINTED: QueryField = booleanField(
   "isHinted",
   "Whether a hint tells what is there",
   { true: "The item is known", false: "No hint for it yet" },
   ({ hint }: QuerySubject): boolean => hint !== undefined,
 );
 
-const IS_REACHABLE: Field = booleanField(
+const IS_REACHABLE: QueryField = booleanField(
   "isReachable",
   "Whether the game's rules allow it now",
   { true: "Can be done now", false: "Done, or needs more items" },
   ({ reachable }: QuerySubject): boolean => reachable === true,
 );
 
-const ITEM_FOR: Field = playerField(
+const ITEM_FOR: QueryField = playerField(
   "itemFor",
   "Who receives the item",
   ({ hint }: QuerySubject): HintPlayer | undefined => hint?.receiver,
 );
 
-const IN_THE_WORLD_OF: Field = playerField(
+const IN_THE_WORLD_OF: QueryField = playerField(
   "inTheWorldOf",
   "Who has to find it",
   ({ hint }: QuerySubject): HintPlayer | undefined => hint?.finder,
 );
 
-const FROM: Field = playerField(
+const FROM: QueryField = playerField(
   "from",
   "Who found it",
   ({ received }: QuerySubject): HintPlayer | undefined => received?.sender,
 );
 
-const PRIORITY: Field = {
+const PRIORITY: QueryField = {
   name: "priority",
   description: "Who starred it",
-  test: (value: Value, context: QueryContext): Test => {
+  test: (value: QueryValue, context: QueryContext): Test => {
     const isStarred: Test = onHint(
       ({ wantedBy }: LinkedHint): boolean => wantedBy.length > 0,
     );
@@ -353,31 +371,31 @@ const PRIORITY: Field = {
   describe: describePlayer,
 };
 
-const ITEM: Field = {
+const ITEM: QueryField = {
   name: "item",
   description: "Item name",
   test:
-    ({ text }: Value): Test =>
+    ({ text }: QueryValue): Test =>
     ({ hint, received }: QuerySubject): boolean =>
       includes((hint ?? received)?.item ?? "", text),
   values: ({ items }: QueryContext): QueryOption[] => items.map(toOption),
 };
 
-const LOCATION: Field = {
+const LOCATION: QueryField = {
   name: "location",
   description: "Location or entrance name",
   test:
-    ({ text }: Value): Test =>
+    ({ text }: QueryValue): Test =>
     ({ location, hint }: QuerySubject): boolean =>
       includes(location, text) || includes(hint?.entrance ?? "", text),
   values: ({ locations }: QueryContext): QueryOption[] =>
     locations.map(toOption),
 };
 
-const TYPE: Field = {
+const TYPE: QueryField = {
   name: "type",
   description: "Progression, useful, filler or trap",
-  test: (value: Value): Test | null => {
+  test: (value: QueryValue): Test | null => {
     const kind: ItemKind | undefined = pickValue(KINDS, value);
     return kind
       ? ({ hint, received }: QuerySubject): boolean =>
@@ -385,16 +403,16 @@ const TYPE: Field = {
       : null;
   },
   values: (): QueryOption[] => [...KINDS],
-  describe: (value: Value): FilterSubject => {
+  describe: (value: QueryValue): FilterSubject => {
     const kind: ItemKind | undefined = pickValue(KINDS, value);
     return kind ? { type: "kind", kind } : { type: "other" };
   },
 };
 
-const GAME: Field = {
+const GAME: QueryField = {
   name: "game",
   description: "Game of the receiver or the finder",
-  test: ({ text }: Value): Test =>
+  test: ({ text }: QueryValue): Test =>
     onHint(
       ({ receiver, finder }: LinkedHint): boolean =>
         includes(receiver.game, text) || includes(finder.game, text),
@@ -455,7 +473,7 @@ export const ITEM_LANGUAGE: QueryLanguage = {
   ],
 };
 
-const TO: Field = playerField(
+const TO: QueryField = playerField(
   "to",
   "Who got it",
   ({ receiver }: QuerySubject): HintPlayer | undefined => receiver,
@@ -479,8 +497,8 @@ type QueryNames = {
 function findField(
   name: string,
   { language }: QueryContext,
-): Field | undefined {
-  return language.fields.find((field: Field): boolean =>
+): QueryField | undefined {
+  return language.fields.find((field: QueryField): boolean =>
     equals(field.name, name),
   );
 }
@@ -566,7 +584,7 @@ export function getQueryParts(
       }
       continue;
     }
-    const field: Field | undefined = findField(token.text, context);
+    const field: QueryField | undefined = findField(token.text, context);
     if (!field) {
       add({ type: "mistake", text: token.text }, token.start, token.end);
       continue;
@@ -575,7 +593,10 @@ export function getQueryParts(
     if ((typed?.type !== "word" && typed?.type !== "quoted") || !typed.closed) {
       continue;
     }
-    const value: Value = { text: typed.text, quoted: typed.type === "quoted" };
+    const value: QueryValue = {
+      text: typed.text,
+      quoted: typed.type === "quoted",
+    };
     if (field.test(value, context)) {
       add(
         {
@@ -662,47 +683,43 @@ export function removeFilter(text: string, start: number): string {
 
 class QueryError extends Error {}
 
-export function parseQuery(text: string, context: QueryContext): ParsedQuery {
+/** Reads a query, and builds what it means. */
+export function buildQuery<T>(
+  text: string,
+  context: QueryContext,
+  { all, some, not, word, filter }: QueryBuilder<T>,
+): BuiltQuery<T> {
   const tokens: Token[] = tokenize(text);
   let position: number = 0;
-  const hasStatus: boolean = tokens.some(
-    (token: Token, index: number): boolean =>
-      token.type === "word" &&
-      equals(token.text, "status") &&
-      tokens[index + 1]?.type === ":",
-  );
   const peek = (offset: number = 0): Token | undefined =>
     tokens[position + offset];
 
-  function parseOr(): Test {
-    const tests: Test[] = [parseAnd()];
+  function parseOr(): T {
+    const parts: T[] = [parseAnd()];
     while (isOperator(peek(), "or")) {
       position += 1;
-      tests.push(parseAnd());
+      parts.push(parseAnd());
     }
-    return (subject: QuerySubject): boolean =>
-      tests.some((test: Test): boolean => test(subject));
+    return some(parts);
   }
 
-  function parseAnd(): Test {
-    const tests: Test[] = [parseNot()];
+  function parseAnd(): T {
+    const parts: T[] = [parseNot()];
     // Terms next to each other must all match, so "and" can be left out.
     while (peek() && peek()?.type !== ")" && !isOperator(peek(), "or")) {
       if (isOperator(peek(), "and")) position += 1;
-      tests.push(parseNot());
+      parts.push(parseNot());
     }
-    return (subject: QuerySubject): boolean =>
-      tests.every((test: Test): boolean => test(subject));
+    return all(parts);
   }
 
-  function parseNot(): Test {
+  function parseNot(): T {
     if (!isOperator(peek(), "not")) return parseTerm();
     position += 1;
-    const test: Test = parseNot();
-    return (subject: QuerySubject): boolean => !test(subject);
+    return not(parseNot());
   }
 
-  function parseTerm(): Test {
+  function parseTerm(): T {
     const token: Token | undefined = peek();
     const previous: Token | undefined = peek(-1);
     if (!token || token.type === ")" || isOperator(token)) {
@@ -714,10 +731,10 @@ export function parseQuery(text: string, context: QueryContext): ParsedQuery {
     }
     position += 1;
     if (token.type === "(") {
-      const test: Test = parseOr();
+      const group: T = parseOr();
       if (peek()?.type !== ")") throw new QueryError('Close the "(".');
       position += 1;
-      return test;
+      return group;
     }
     if (token.type === ":") {
       throw new QueryError('Add a filter name before ":".');
@@ -727,16 +744,11 @@ export function parseQuery(text: string, context: QueryContext): ParsedQuery {
       position += 1;
       return parseField(token);
     }
-    return (subject: QuerySubject): boolean =>
-      context.language
-        .texts(subject)
-        .some((part: string | undefined): boolean =>
-          includes(part ?? "", token.text),
-        );
+    return word(token.text);
   }
 
-  function parseField(name: Token): Test {
-    const field: Field | undefined = findField(name.text, context);
+  function parseField(name: Token): T {
+    const field: QueryField | undefined = findField(name.text, context);
     if (!field) {
       throw new QueryError(
         `There is no "${name.text}" filter. Put text containing ":" in quotes.`,
@@ -748,36 +760,69 @@ export function parseQuery(text: string, context: QueryContext): ParsedQuery {
     }
     if (!value.closed) throw new QueryError("Close the quote.");
     position += 1;
-    const test: Test | null = field.test(
-      { text: value.text, quoted: value.type === "quoted" },
-      context,
-    );
-    if (!test) {
+    const built: T | null = filter(field, {
+      text: value.text,
+      quoted: value.type === "quoted",
+    });
+    if (built === null) {
       const allowed: string = field
         .values(context)
         .map((option: QueryOption): string => option.value)
         .join(", ");
       throw new QueryError(`"${field.name}:" can be ${allowed}.`);
     }
-    return test;
+    return built;
   }
 
   try {
-    const test: Test = tokens.length > 0 ? parseOr() : (): boolean => true;
+    const result: T = tokens.length > 0 ? parseOr() : all([]);
     if (peek()) throw new QueryError('There is a ")" too many.');
-    return {
-      ok: true,
-      // Done hints would bury the rest, so they only show when asked for.
-      test: hasStatus
-        ? test
-        : (subject: QuerySubject): boolean => !subject.done && test(subject),
-    };
+    return { ok: true, result };
   } catch (error) {
     if (error instanceof QueryError) {
       return { ok: false, message: error.message };
     }
     throw error;
   }
+}
+
+export function parseQuery(text: string, context: QueryContext): ParsedQuery {
+  const used: Set<string> = new Set<string>();
+  const built: BuiltQuery<Test> = buildQuery<Test>(text, context, {
+    all:
+      (tests: Test[]): Test =>
+      (subject: QuerySubject): boolean =>
+        tests.every((test: Test): boolean => test(subject)),
+    some:
+      (tests: Test[]): Test =>
+      (subject: QuerySubject): boolean =>
+        tests.some((test: Test): boolean => test(subject)),
+    not:
+      (test: Test): Test =>
+      (subject: QuerySubject): boolean =>
+        !test(subject),
+    word:
+      (word: string): Test =>
+      (subject: QuerySubject): boolean =>
+        context.language
+          .texts(subject)
+          .some((part: string | undefined): boolean =>
+            includes(part ?? "", word),
+          ),
+    filter: (field: QueryField, value: QueryValue): Test | null => {
+      used.add(field.name);
+      return field.test(value, context);
+    },
+  });
+  if (!built.ok) return built;
+  const { result: test }: { result: Test } = built;
+  return {
+    ok: true,
+    // Done hints would bury the rest, so they only show when asked for.
+    test: used.has("status")
+      ? test
+      : (subject: QuerySubject): boolean => !subject.done && test(subject),
+  };
 }
 
 function quoteIfNeeded(value: string): string {
@@ -814,7 +859,7 @@ export function getQuerySuggestions(
   const beforePrevious: Token | undefined = before.at(-2);
 
   if (previous?.type === ":") {
-    const field: Field | undefined = findField(
+    const field: QueryField | undefined = findField(
       beforePrevious?.text ?? "",
       context,
     );
@@ -851,7 +896,7 @@ export function getQuerySuggestions(
   const gap: string =
     previous?.type === ")" && range.start === previous.end ? " " : "";
   const fields: QuerySuggestion[] = context.language.fields.map(
-    ({ name, description }: Field): QuerySuggestion => ({
+    ({ name, description }: QueryField): QuerySuggestion => ({
       insert: `${name}: `,
       label: `${name}:`,
       description,
@@ -948,7 +993,7 @@ export function isReadyForSpace(
   const colon: Token | undefined = isColon ? token : tokens[index - 1];
   const name: Token | undefined = tokens[index - (isColon ? 1 : 2)];
   if (!token || colon?.type !== ":" || name?.type !== "word") return false;
-  const field: Field | undefined = findField(name.text, context);
+  const field: QueryField | undefined = findField(name.text, context);
   if (!field) return false;
   if (isColon) return true;
   if (token.type === "quoted") return token.closed;

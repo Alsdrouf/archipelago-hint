@@ -14,6 +14,7 @@ import zlib
 from argparse import Namespace
 
 import MultiServer
+import slot_passwords
 import Utils
 from activity import install
 from goals import describe, read_goals
@@ -153,6 +154,7 @@ for processor in (
     processor.commands["goal"] = MultiServer.mark_raw(show_goals)
 
 install(os.environ.get("ROOM_ID", ""), settings)
+slot_passwords.install()
 
 asyncio.run(
     MultiServer.main(

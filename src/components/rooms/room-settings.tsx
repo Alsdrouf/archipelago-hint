@@ -19,6 +19,7 @@ import {
   NumberInput,
   Select,
   Stack,
+  Switch,
   Text,
   TextInput,
   type ComboboxItem,
@@ -27,6 +28,10 @@ import { useForm, type UseFormReturnType } from "@mantine/form";
 import { useState, type ReactElement } from "react";
 
 import { callApi, errorMessage } from "@/lib/api";
+
+/** Also shown when starting a game. */
+export const SLOT_PASSWORDS_TEXT =
+  "So that nobody else can connect as them. They choose it on this page once the game is made, and enter it in their game in place of the room's password.";
 
 type Values = RoomSettings & {
   name: string;
@@ -135,6 +140,11 @@ export function RoomSettingsForm({
           maxLength={ROOM_PASSWORD_MAX}
           autoComplete="off"
           spellCheck={false}
+        />
+        <Switch
+          {...form.getInputProps("slotPasswords", { type: "checkbox" })}
+          label="Players can set their own password"
+          description={SLOT_PASSWORDS_TEXT}
         />
         <NumberInput
           {...form.getInputProps("hintCost")}

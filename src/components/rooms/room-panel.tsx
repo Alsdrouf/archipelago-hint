@@ -15,7 +15,6 @@ import { useDisclosure } from "@mantine/hooks";
 import dynamic from "next/dynamic";
 import type { ReactElement, ReactNode } from "react";
 
-import { Breadcrumb } from "@/components/breadcrumb";
 import { CopyText } from "@/components/copy-text";
 import { NoLoader } from "@/components/part-loader";
 import { KeptRooms } from "@/components/rooms/kept-rooms";
@@ -87,19 +86,6 @@ function CurrentRoom(): ReactElement {
   const room: RoomDetails | null = data?.room ?? null;
   return (
     <Stack>
-      <Group justify="space-between">
-        <Group>
-          <Title order={1} size="h2" style={{ overflowWrap: "anywhere" }}>
-            {room?.name ?? "Room"}
-          </Title>
-          {room !== null && <RoomStateBadge state={room.state} />}
-        </Group>
-        {isAdmin && data !== null && (
-          <Button size="sm" onClick={create.open}>
-            Start a new game
-          </Button>
-        )}
-      </Group>
       {error !== null && (
         <Alert color="red" title="Couldn't load the room">
           {error}
@@ -107,6 +93,23 @@ function CurrentRoom(): ReactElement {
       )}
       {data === null && error === null && (
         <Loader size="sm" aria-label="Loading the room" />
+      )}
+      {data !== null && (
+        <Paper withBorder px="lg" py="md">
+          <Group justify="space-between">
+            <Group>
+              <Title order={1} size="h2" style={{ overflowWrap: "anywhere" }}>
+                {room?.name ?? "Room"}
+              </Title>
+              {room !== null && <RoomStateBadge state={room.state} />}
+            </Group>
+            {isAdmin && (
+              <Button size="sm" onClick={create.open}>
+                Start a new game
+              </Button>
+            )}
+          </Group>
+        </Paper>
       )}
       {data !== null && room === null && (
         <Paper withBorder p="lg">
@@ -159,11 +162,6 @@ function CurrentRoom(): ReactElement {
 /** The one room that this website hosts, for its players and the admin. */
 export function RoomPanel(): ReactElement {
   const { isAdmin } = useSite();
-  return (
-    <Stack>
-      <Breadcrumb current="Room" />
-      {/* Loaded again after signing in or out, as the admin sees more. */}
-      <CurrentRoom key={String(isAdmin)} />
-    </Stack>
-  );
+  // Loaded again after signing in or out, as the admin sees more.
+  return <CurrentRoom key={String(isAdmin)} />;
 }

@@ -10,9 +10,12 @@ import type {
   RoomSummary,
 } from "../src/contract.js";
 import {
+  ACTIVITY,
   GAME,
   generated,
   generations,
+  slotHashes,
+  started,
   startRunner,
   stopRunner,
 } from "./fake-runner.js";
@@ -126,6 +129,18 @@ await describe("lobbies", () => {
     await guess.send("POST", `${path}/entries`, { yaml: "C" });
     assert.equal((await entry("C", new Visitor())).isOwn, false);
     assert.equal((await entry("C", guess)).isOwn, true);
+  });
+
+  void test("the limit is not for the admin", async () => {
+    const names: string[] = ["A", "B", "C", "D"];
+    for (const name of names) assert.equal(await add(admin, name), 204);
+    assert.equal(await add(admin, "A"), 409);
+    assert.deepEqual(
+      (await admin.room()).lobby?.entries.map((one) => [one.name, one.isOwn]),
+      names.map((name) => [name, true]),
+    );
+    assert.equal(await add(alice, "E,F,G"), 409);
+    assert.equal(await add(alice, "E,F"), 204);
   });
 
   void test("players add games up to the limit, with their own names", async () => {
@@ -254,6 +269,72 @@ await describe("lobbies", () => {
     assert.equal(generations.size, 0);
   });
 
+  void test("players can set a password, if the admin wants that", async () => {
+    await add(bob, "B");
+    await add(alice, "A");
+    await ready(bob, "B");
+    await ready(alice, "A");
+    await generate();
+    generations.set(path.split("/")[2] ?? "", { state: "done", game: GAME });
+    const made: RoomDetails = await waitForState("sleeping");
+    assert.equal(made.slotPasswords, false);
+    const set = async (
+      visitor: Visitor,
+      slot: number,
+      password: string | null,
+    ): Promise<number> => {
+      const { status } = await visitor.send(
+        password === null ? "DELETE" : "PUT",
+        `${path}/players/${String(slot)}/password`,
+        password === null ? undefined : { password },
+      );
+      return status;
+    };
+    const locked = async (): Promise<boolean[]> =>
+      (await new Visitor().room()).players.map((one) => one.hasPassword);
+    const start = async (action: string): Promise<unknown> => {
+      await admin.send("POST", `${path}/state`, { action });
+      return started.at(-1);
+    };
+
+    assert.equal(await set(alice, 2, "alice's own"), 409);
+    const change = async (slotPasswords: boolean): Promise<void> => {
+      const { management } = await admin.room();
+      const settings = { ...management?.settings, slotPasswords };
+      const { status } = await admin.send("PATCH", path, { settings });
+      assert.equal(status, 204);
+    };
+    await change(true);
+    assert.equal(await set(alice, 1, "not hers"), 403);
+    assert.equal(await set(new Visitor(), 2, "nobody"), 403);
+    assert.equal(await set(alice, 3, "nobody"), 404);
+    assert.equal(await set(alice, 2, "abc"), 400);
+    assert.equal(await set(alice, 2, "alice's own"), 200);
+    assert.deepEqual(await locked(), [false, true]);
+
+    // Only a hash leaves the API, which the room gets now and at each start.
+    const hash = slotHashes.at(-1) ?? "";
+    assert.match(hash, /^[\w-]{22}:[\w-]{43}$/);
+    assert.deepEqual(await start("start"), { 2: hash });
+    for (const visitor of [alice, admin]) {
+      assert.ok(!JSON.stringify(await visitor.room()).includes(hash));
+    }
+
+    // Without it when it is turned off, and with it again after.
+    await change(false);
+    assert.deepEqual(await locked(), [false, false]);
+    assert.deepEqual(await start("restart"), {});
+    await change(true);
+    assert.deepEqual(await start("restart"), { 2: hash });
+
+    assert.equal(await set(admin, 1, "for bob"), 200);
+    assert.equal(await set(bob, 1, null), 200);
+    assert.equal(await set(admin, 2, null), 200);
+    assert.equal(slotHashes.at(-1), null);
+    assert.deepEqual(await locked(), [false, false]);
+    assert.deepEqual(await start("restart"), {});
+  });
+
   void test("a room without a game can't be started", async () => {
     for (const [method, part, body] of [
       ["POST", "/state", { action: "start" }],
@@ -355,6 +436,28 @@ await describe("lobbies", () => {
     await ready(bob, "C");
     assert.equal(await generate(), 202);
     assert.deepEqual(generated.at(-1), ["A", "C"]);
+
+    // The admin can look at the kept one, and nobody else.
+    const details: RoomDetails = await admin.json("GET", `${oldPath}/details`);
+    assert.equal(details.players.length, 2);
+    const oldEntry = details.players[0]?.settingsId;
+    const file = details.players.flatMap(({ files }) => files)[0]?.name ?? "";
+    assert.deepEqual(await admin.json("GET", `${oldPath}/progress`), {
+      players: { 1: ACTIVITY },
+    });
+    for (const [part, status] of [
+      ["details", 401],
+      ["progress", 401],
+      [`entries/${String(oldEntry)}`, 404],
+      [`files/${file}`, 404],
+    ] as const) {
+      const at = `${oldPath}/${part}`;
+      assert.equal((await admin.send("GET", at)).status, 200, part);
+      assert.equal((await alice.send("GET", at)).status, status, part);
+    }
+    // An entry only belongs to its own room.
+    const wrong = `${path}/entries/${String(oldEntry)}`;
+    assert.equal((await admin.send("GET", wrong)).status, 404);
 
     // The game that was kept is as it was.
     assert.equal((await admin.send("POST", `${oldPath}/open`)).status, 204);

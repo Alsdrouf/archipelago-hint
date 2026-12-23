@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 
 import { AuditPanel } from "@/components/admin/audit-panel";
 
-export const metadata: Metadata = { title: "Logs · Archipelago Hint" };
+export const metadata: Metadata = { title: "Logs" };
 
 export default function AuditPage(): ReactElement {
   return <AuditPanel />;

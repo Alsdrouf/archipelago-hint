@@ -1,5 +1,8 @@
-import { playerColor } from "@/lib/player-colors";
-import type { FeedPart, FeedPartKind } from "@/lib/server-feed";
+import {
+  playerPart,
+  type FeedPart,
+  type FeedPartKind,
+} from "@/lib/server-feed";
 
 /** How important a line is. "routine" is what a room always prints. */
 export type LineLevel = "error" | "warning" | "routine" | "normal";
@@ -84,14 +87,15 @@ function createSentences(name: string): readonly Sentence[] {
 export function createLineReader(
   players: readonly ConsolePlayer[],
 ): (text: string) => ConsoleLine {
-  const colors: Map<string, string> = new Map<string, string>(
-    players.map((player: ConsolePlayer): [string, string] => [
+  const parts: Map<string, FeedPart> = new Map<string, FeedPart>(
+    players.map((player: ConsolePlayer): [string, FeedPart] => [
       player.name,
-      playerColor(player),
+      // The console belongs to none of them.
+      playerPart(player, { slot: 0 }, player.name),
     ]),
   );
   // Longer ones first, as a name can be the start of another one.
-  const names: string = [...colors.keys()]
+  const names: string = [...parts.keys()]
     .filter((name: string): boolean => name !== "")
     .sort((a: string, b: string): number => b.length - a.length)
     .map(escape)
@@ -106,7 +110,7 @@ export function createLineReader(
 
   const toPart = (kind: FeedPartKind, text: string): FeedPart =>
     kind === "player"
-      ? { kind, text, color: colors.get(text) ?? "inherit", isSelf: false }
+      ? (parts.get(text) ?? { kind: "text", text })
       : { kind, text };
 
   function split(text: string): readonly FeedPart[] {

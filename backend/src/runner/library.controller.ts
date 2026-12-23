@@ -141,7 +141,7 @@ export class LibraryController {
     await this.library.removeWorld(parse(moduleName, module));
   }
 
-  // ROMs. There is no way to get one back out.
+  // ROMs. The API only gives them back to the admin.
 
   @Post("roms")
   addRom(
@@ -149,6 +149,16 @@ export class LibraryController {
     @Req() request: Request,
   ): Promise<string[]> {
     return this.uploads.addRom(parse(z.string().max(300), name), request);
+  }
+
+  @Get("roms/:id")
+  async readRom(
+    @Param("id") id: string,
+    @Res() response: Response,
+  ): Promise<void> {
+    const file = await this.library.openRom(parse(romId, id));
+    if (!file) throw new NotFoundException("This ROM isn't here.");
+    pipeTo(response.type("application/octet-stream"), file.createReadStream());
   }
 
   @Delete("roms/:id")

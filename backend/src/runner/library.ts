@@ -331,6 +331,15 @@ export class Library {
     );
   }
 
+  /** Null when it was never added. */
+  async openRom(id: string): Promise<Awaited<ReturnType<typeof open>> | null> {
+    const { version, roms }: Edition = await this.current();
+    const isPresent: boolean = roms.some(
+      (rom: CatalogRom): boolean => rom.id === id && rom.isPresent,
+    );
+    return isPresent ? open(this.path(String(version), "roms", id)) : null;
+  }
+
   /** An added .apworld, for the players. Throws when there is none. */
   async openWorld(module: string): ReturnType<typeof open> {
     const { version }: Edition = await this.current();

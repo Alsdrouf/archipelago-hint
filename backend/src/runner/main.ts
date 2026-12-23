@@ -13,6 +13,7 @@ import { LibraryController } from "./library.controller.js";
 import { Library } from "./library.js";
 import { Problems } from "./problems.js";
 import { ProblemsController } from "./problems.controller.js";
+import { Progress } from "./progress.js";
 import { Reachable } from "./reachable.js";
 import { RoomContainers } from "./room-containers.js";
 import { RoomFiles } from "./room-files.js";
@@ -38,6 +39,10 @@ class RunnerModule {
         },
         { provide: Problems, useValue: problems },
         { provide: Library, useValue: library },
+        {
+          provide: Progress,
+          useValue: new Progress(config, files, containers),
+        },
         {
           provide: Reachable,
           useValue: new Reachable(config, files, containers, library),

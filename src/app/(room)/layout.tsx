@@ -1,3 +1,4 @@
+import { Flex } from "@mantine/core";
 import type { ReactElement, ReactNode } from "react";
 
 import { ConnectionProvider } from "@/components/connection-provider";
@@ -13,9 +14,10 @@ export default function RoomLayout({
   children: ReactNode;
 }): ReactElement {
   return (
-    <main>
+    // As high as the screen, so that the login can be in the middle of it.
+    <Flex component="main" direction="column" mih="100dvh">
       <TopBar />
       <ConnectionProvider>{children}</ConnectionProvider>
-    </main>
+    </Flex>
   );
 }

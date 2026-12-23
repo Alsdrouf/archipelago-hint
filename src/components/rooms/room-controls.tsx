@@ -10,6 +10,7 @@ import { Alert, Button, Group, Paper, Stack, Tabs, Title } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useState, type ReactElement } from "react";
 
+import { RoomLogs } from "@/components/admin/audit-table";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { ReopenModal } from "@/components/rooms/reopen-modal";
 import { RoomBackups } from "@/components/rooms/room-backups";
@@ -104,6 +105,7 @@ export function RoomControls({
           <Tabs.List mb="md">
             {hasGame && <Tabs.Tab value="console">Console</Tabs.Tab>}
             <Tabs.Tab value="settings">Settings</Tabs.Tab>
+            <Tabs.Tab value="log">Logs</Tabs.Tab>
             <Tabs.Tab value="discord">Discord</Tabs.Tab>
             {hasGame && <Tabs.Tab value="backups">Backups</Tabs.Tab>}
             {management.otherFiles.length > 0 && (
@@ -124,6 +126,14 @@ export function RoomControls({
               onChange={onChange}
             />
           </Tabs.Panel>
+          <Tabs.Panel value="log">
+            <RoomLogs
+              roomId={room.id}
+              players={(room.lobby?.entries ?? room.players).map(
+                ({ name }): string => name,
+              )}
+            />
+          </Tabs.Panel>
           <Tabs.Panel value="discord">
             <RoomDiscord />
           </Tabs.Panel>
@@ -142,7 +152,7 @@ export function RoomControls({
         <ConfirmModal
           confirmation={{
             title: `Delete ${room.name}?`,
-            text: "This can't be undone. The game, its progress and all backups are deleted.",
+            text: "This can't be undone. The game, its progress, its logs and all backups are deleted.",
             button: "Delete",
             isRisky: true,
           }}

@@ -17,13 +17,11 @@ export type Query = {
   setText: (text: string) => void;
 };
 
-/** The last complete query is kept in the address, under the given name. */
-export function useQuery(
-  name: string,
-  usual: string,
+/** With the last complete query kept by whoever uses it. */
+function useQueryText(
+  [appliedText, setAppliedText]: readonly [string, (text: string) => void],
   context: QueryContext,
 ): Query {
-  const [appliedText, setAppliedText] = useAddressState<string>(name, usual);
   const [text, setText] = useState<string>(appliedText);
   const parsed: ParsedQuery = useMemo(
     (): ParsedQuery => parseQuery(text, context),
@@ -43,4 +41,18 @@ export function useQuery(
       if (parseQuery(next, context).ok) setAppliedText(next);
     },
   };
+}
+
+/** The last complete query is kept in the address, under the given name. */
+export function useQuery(
+  name: string,
+  usual: string,
+  context: QueryContext,
+): Query {
+  return useQueryText(useAddressState<string>(name, usual), context);
+}
+
+/** For a search that is only a part of the page, which forgets the query. */
+export function useLocalQuery(usual: string, context: QueryContext): Query {
+  return useQueryText(useState<string>(usual), context);
 }

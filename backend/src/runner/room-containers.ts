@@ -5,11 +5,13 @@ import Docker from "dockerode";
 
 import type { LogLine, RoomSettings } from "../contract.js";
 import type { RunnerConfig } from "./config.js";
-import type { RoomContainer, RoomTarget } from "./protocol.js";
+import type { RoomContainer, RoomTarget, SlotPasswords } from "./protocol.js";
 
 const ROOM_LABEL = "archipelago-hint.room";
 const INSTALLATION_LABEL = "archipelago-hint.installation";
 const ROOM_PORT = 38281;
+/** Read by slot_passwords.py. */
+const SLOT_PASSWORDS = "SLOT_PASSWORDS";
 /** Archipelago saves the game first. It normally takes under a second. */
 const STOP_SECONDS = 30;
 const LOG_LINES = 500;
@@ -162,7 +164,11 @@ export class RoomContainers {
   }
 
   /** Does nothing when it already runs. */
-  async start(roomId: string, settings: RoomSettings): Promise<RoomTarget> {
+  async start(
+    roomId: string,
+    settings: RoomSettings,
+    slotPasswords: SlotPasswords,
+  ): Promise<RoomTarget> {
     const target: RoomTarget = { host: this.name(roomId), port: ROOM_PORT };
     if ((await this.inspect(roomId))?.State.Running) return target;
     // What is left of last time.
@@ -170,7 +176,11 @@ export class RoomContainers {
     const container: Docker.Container = await this.docker.createContainer({
       name: this.name(roomId),
       Image: this.config.image,
-      Env: [`ROOM_ID=${roomId}`, `ROOM_SETTINGS=${JSON.stringify(settings)}`],
+      Env: [
+        `ROOM_ID=${roomId}`,
+        `ROOM_SETTINGS=${JSON.stringify(settings)}`,
+        `${SLOT_PASSWORDS}=${JSON.stringify(slotPasswords)}`,
+      ],
       Labels: {
         [ROOM_LABEL]: roomId,
         [INSTALLATION_LABEL]: this.config.prefix,
@@ -355,6 +365,25 @@ export class RoomContainers {
         .on("error", reject)
         .end();
     });
+  }
+
+  /**
+   * Null removes it. False when the room runs since before there were passwords for
+   * slots, so its server doesn't know them.
+   */
+  async setSlotPassword(
+    roomId: string,
+    slot: number,
+    hash: string | null,
+  ): Promise<boolean> {
+    const container = await this.inspect(roomId);
+    if (!container?.State.Running) return true;
+    const isKnown: boolean = container.Config.Env.some((one: string): boolean =>
+      one.startsWith(`${SLOT_PASSWORDS}=`),
+    );
+    if (!isKnown) return false;
+    await this.command(roomId, `/slot_password ${String(slot)} ${hash ?? ""}`);
+    return true;
   }
 
   /** Types a line in the server's console. False when it doesn't run. */

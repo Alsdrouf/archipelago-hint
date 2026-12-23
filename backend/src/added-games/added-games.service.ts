@@ -50,6 +50,22 @@ function describeProblem(
     : broken.problem;
 }
 
+function toApworld(row: ApworldRow, catalog: Catalog, isOwn: boolean): Apworld {
+  return {
+    id: row.id,
+    state: row.state,
+    note: row.note,
+    isOwn,
+    fileName: toFileName(row.module),
+    game: row.game,
+    version: row.version,
+    requirements: row.requirements,
+    size: row.size,
+    createdAt: row.createdAt.toISOString(),
+    problem: describeProblem(row, catalog),
+  };
+}
+
 /** The .apworld files that people send, and that the admin approves. */
 @Injectable()
 export class AddedGamesService {
@@ -84,19 +100,20 @@ export class AddedGamesService {
         .execute(),
       this.runner.games(),
     ]);
-    return rows.map((row): Apworld => ({
-      id: row.id,
-      state: row.state,
-      note: row.note,
-      isOwn: isAdmin ? row.playerId === null : row.playerId === playerId,
-      fileName: toFileName(row.module),
-      game: row.game,
-      version: row.version,
-      requirements: row.requirements,
-      size: row.size,
-      createdAt: row.createdAt.toISOString(),
-      problem: describeProblem(row, catalog),
-    }));
+    return rows.map((row): Apworld =>
+      toApworld(
+        row,
+        catalog,
+        // Those of the admin have no player.
+        row.playerId === playerId && isAdmin === (row.playerId === null),
+      ),
+    );
+  }
+
+  /** One of any state, for the admin. */
+  async describe(id: string): Promise<Apworld> {
+    const row: ApworldRow = await this.find(id);
+    return toApworld(row, await this.runner.games(), row.playerId === null);
   }
 
   /** How many wait for the admin, of one player or of everyone. */
@@ -167,7 +184,7 @@ export class AddedGamesService {
     await this.audit.record(
       playerId === null ? "admin" : "player",
       "apworld.add",
-      toFileName(info.module),
+      { id, name: toFileName(info.module) },
       info.version && `Version ${info.version}`,
     );
     return id;
@@ -229,7 +246,7 @@ export class AddedGamesService {
       await this.audit.record(
         "admin",
         "apworld.refuse",
-        toFileName(module),
+        { id, name: toFileName(module) },
         note || null,
       );
       return;
@@ -256,7 +273,7 @@ export class AddedGamesService {
     await this.audit.record(
       "admin",
       "apworld.approve",
-      toFileName(module),
+      { id, name: toFileName(module) },
       version && `Version ${version}`,
     );
   }
@@ -275,10 +292,9 @@ export class AddedGamesService {
     if (row.state === "approved") await this.runner.removeApworld(row.module);
     else await this.runner.removeUpload(id);
     await this.database.deleteFrom("apworld").where("id", "=", id).execute();
-    await this.audit.record(
-      isAdmin ? "admin" : "player",
-      "apworld.remove",
-      toFileName(row.module),
-    );
+    await this.audit.record(isAdmin ? "admin" : "player", "apworld.remove", {
+      id,
+      name: toFileName(row.module),
+    });
   }
 }

@@ -264,6 +264,154 @@ const MIGRATIONS: Record<string, Migration> = {
         .execute();
     },
   },
+  "009-room-start": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .alterTable("room")
+        .addColumn("startedAt", "timestamptz")
+        .addColumn("isStartKnown", "boolean", (column) =>
+          column.notNull().defaultTo(true),
+        )
+        .execute();
+      // Nothing tells whether or when those that are there started.
+      await sql`
+        update room set "isStartKnown" = false where stage = 'game'
+      `.execute(database);
+    },
+  },
+  "010-audit-subject": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .alterTable("audit")
+        .addColumn("subjectId", "text")
+        .execute();
+      // Names can be used again, so only what was added right before is sure.
+      await sql`
+        update audit set "subjectId" = (
+          select id from room
+          where room."createdAt"
+            between audit."createdAt" - interval '10 seconds' and audit."createdAt"
+          order by room."createdAt" desc limit 1
+        )
+        where action in ('room.create', 'room.import', 'room.reopen')
+      `.execute(database);
+      await sql`
+        update audit set "subjectId" = (
+          select id from apworld
+          where module || '.apworld' = target and apworld."createdAt"
+            between audit."createdAt" - interval '10 seconds' and audit."createdAt"
+          order by apworld."createdAt" desc limit 1
+        )
+        where action = 'apworld.add'
+      `.execute(database);
+    },
+  },
+  // More of the entries from before "subjectId", where only one thing is possible.
+  // "gone" is no one's id, for what was surely deleted.
+  "011-older-audit-subjects": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      // Deleting the room before it can take a while.
+      await sql`
+        update audit set "subjectId" = coalesce(
+          (
+            select id from room
+            where room."createdAt"
+              between audit."createdAt" - interval '2 minutes' and audit."createdAt"
+              and not exists (select 1 from audit a where a."subjectId" = room.id)
+            order by room."createdAt" desc limit 1
+          ),
+          'gone'
+        )
+        where "subjectId" is null
+          and action in ('room.create', 'room.import', 'room.reopen')
+      `.execute(database);
+      await sql`
+        update audit set "subjectId" = 'gone'
+        where "subjectId" is null and action = 'apworld.add'
+      `.execute(database);
+      // Everything else about a name that was only given once until then.
+      await sql`
+        update audit set "subjectId" = (
+          select min(made."subjectId") from audit made
+          where made.target = audit.target
+            and made."createdAt" <= audit."createdAt"
+            and made.action = any(
+              case when audit.action like 'room.%'
+                then array['room.create', 'room.import', 'room.reopen']
+                else array['apworld.add']
+              end
+            )
+          having count(*) = 1
+        )
+        where "subjectId" is null
+          and (action like 'room.%' or action like 'apworld.%')
+          and action != 'room.discord'
+      `.execute(database);
+      await sql`
+        update audit set "subjectId" = (
+          select min("roomEntry".id)::text
+          from "roomEntry" join room on room.id = "roomEntry"."roomId"
+          where "roomEntry".name = audit.target
+            and room."createdAt" <= audit."createdAt"
+          having count(*) = 1
+        )
+        where "subjectId" is null and action in ('player.add', 'player.change')
+      `.execute(database);
+      await sql`
+        update audit set "subjectId" = 'gone'
+        where "subjectId" is null and action in ('player.add', 'player.change')
+          and not exists (
+            select 1 from "roomEntry" where "roomEntry".name = audit.target
+          )
+          and not exists (
+            select 1 from audit renamed
+            where renamed.action = 'player.change'
+              and renamed.detail = 'Was ' || audit.target
+          )
+      `.execute(database);
+    },
+  },
+  "012-audit-room": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .alterTable("audit")
+        .addColumn("roomId", "text", (column) =>
+          column.references("room.id").onDelete("set null"),
+        )
+        .execute();
+      await database.schema
+        .createIndex("audit_roomId")
+        .on("audit")
+        .columns(["roomId", "createdAt"])
+        .execute();
+      await sql`
+        update audit set "roomId" = room.id from room
+        where audit."subjectId" = room.id
+          and audit.action like 'room.%' and audit.action != 'room.delete'
+      `.execute(database);
+      await sql`
+        update audit set "roomId" = "roomEntry"."roomId" from "roomEntry"
+        where audit."subjectId" = "roomEntry".id::text
+          and audit.action like 'player.%'
+      `.execute(database);
+    },
+  },
+  "013-slot-password": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .createTable("slotPassword")
+        .addColumn("roomId", "text", (column) =>
+          column.notNull().references("room.id").onDelete("cascade"),
+        )
+        .addColumn("slot", "integer", (column) => column.notNull())
+        .addColumn("hash", "text", (column) => column.notNull())
+        .addPrimaryKeyConstraint("slotPassword_pkey", ["roomId", "slot"])
+        .execute();
+      await sql`
+        update room set settings = '{"slotPasswords": false}'::jsonb || settings
+      `.execute(database);
+    },
+  },
 };
 
 const provider: MigrationProvider = {

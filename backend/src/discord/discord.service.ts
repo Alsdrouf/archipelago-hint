@@ -11,11 +11,12 @@ import type { Kysely, Selectable } from "kysely";
 import * as z from "zod";
 
 import { AuditService } from "../audit/audit.service.js";
-import type {
-  DiscordChange,
-  DiscordNews,
-  DiscordResponse,
-  LogLine,
+import {
+  APP_NAME,
+  type DiscordChange,
+  type DiscordNews,
+  type DiscordResponse,
+  type LogLine,
 } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
 import { RunnerClient } from "../rooms/runner-client.js";
@@ -211,7 +212,7 @@ export class DiscordService implements OnModuleInit, OnApplicationShutdown {
     if (webhook !== undefined) {
       const status: number = await this.post(
         webhook,
-        "Archipelago Hint is connected to this channel.",
+        `${APP_NAME} is connected to this channel.`,
       );
       if (status >= 400) {
         throw new UnprocessableEntityException(

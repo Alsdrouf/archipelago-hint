@@ -6,6 +6,7 @@ import {
   Header,
   HttpCode,
   Inject,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -122,6 +123,17 @@ export class AddedGamesController {
     );
     await this.audit.record("admin", "rom.add", names.join(", "));
     return names;
+  }
+
+  @Get("roms/:id/file")
+  async openRom(
+    @Param("id") id: string,
+    @Res() response: Response,
+  ): Promise<void> {
+    const { roms } = await this.runner.games();
+    const rom: Rom | undefined = roms.find((one): boolean => one.id === id);
+    if (!rom?.isPresent) throw new NotFoundException("This ROM isn't here.");
+    sendFile(await this.runner.rom(id), rom.fileName, response);
   }
 
   @Delete("roms/:id")

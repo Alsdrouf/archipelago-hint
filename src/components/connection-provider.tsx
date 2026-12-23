@@ -1,6 +1,14 @@
 "use client";
 
-import { Container, Group, Loader, Stack, Text, Title } from "@mantine/core";
+import { APP_NAME } from "@api/contract";
+import {
+  Container,
+  Group,
+  Loader,
+  Stack,
+  Text,
+  VisuallyHidden,
+} from "@mantine/core";
 import { useForm, type UseFormReturnType } from "@mantine/form";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
@@ -33,6 +41,7 @@ import {
   type ConnectError,
   type ConnectionDetails,
 } from "@/lib/server-address";
+import { PAGE_WIDTH } from "@/lib/page-width";
 import { closeSession, openSession, useSession } from "@/lib/session-store";
 
 const loadRoomView = (): Promise<typeof import("@/components/room-view")> =>
@@ -129,11 +138,14 @@ export function ConnectionProvider({
         connect: (details: ConnectionDetails): void => void connect(details),
       }}
     >
-      <Container size={isRoomShown ? 1280 : 480} py={{ base: 64, sm: 80 }}>
+      <Container
+        size={isRoomShown ? PAGE_WIDTH : 480}
+        w="100%"
+        py="md"
+        {...(isLogin && { my: "auto" })}
+      >
         <Stack gap="lg">
-          <Title order={1} size="h2">
-            Archipelago Hint
-          </Title>
+          <VisuallyHidden component="h1">{APP_NAME}</VisuallyHidden>
           {session && !isLogin && (
             <RoomView session={session} onDisconnect={handleDisconnect} />
           )}

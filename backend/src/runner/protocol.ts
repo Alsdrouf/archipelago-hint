@@ -62,6 +62,17 @@ export type RoomContainer = {
 /** Something that went wrong in the runner, for the admin's log. */
 export type Problem = { source: string; problem: string };
 
+/** Hashes of the passwords that players chose, by slot. */
+export type SlotPasswords = Record<string, string>;
+const slot = z.string().regex(/^\d{1,6}$/);
+export const slotPasswordHash: z.ZodString = z
+  .string()
+  .regex(/^[\w-]{22}:[\w-]{43}$/);
+export const slotPasswords: z.ZodType<SlotPasswords> = z.record(
+  slot,
+  slotPasswordHash,
+);
+
 /** Where the gateway finds a room. */
 export type RoomTarget = { host: string; port: number };
 

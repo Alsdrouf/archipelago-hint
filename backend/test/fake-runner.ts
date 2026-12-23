@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type { ApworldReport } from "../src/contract.js";
+import type { ApworldReport, PlayerActivity } from "../src/contract.js";
 import type {
   Catalog,
   GameInfo,
@@ -58,7 +58,17 @@ export const GAME: GameInfo = {
     remainingMode: "goal",
     freeHintMinutes: 0,
     stuckHintMinutes: 0,
+    slotPasswords: false,
   },
+};
+
+/** How far each player is. */
+export const ACTIVITY: PlayerActivity = {
+  checked: 3,
+  total: 12,
+  lastCheckAt: 1_800_000_000,
+  playedSeconds: 60,
+  finishedAt: null,
 };
 
 const own = {
@@ -104,6 +114,11 @@ export const generated: string[][] = [];
 
 /** What happened in the game. Each is only told once. */
 export const events: string[] = [];
+/** The passwords of slots that each start got, and those set since. */
+export const started: Record<string, string>[] = [];
+export const slotHashes: (string | null)[] = [];
+/** When each of them was first read. */
+const eventTimes: string[] = [];
 /** What was typed in the console. */
 export const commands: string[] = [];
 
@@ -162,7 +177,13 @@ const runner: Server = createServer((request, response): void => {
         if (request.method === "DELETE") worlds.delete(id);
         answer(request.method === "DELETE" ? 204 : 200, "file");
       }
+    } else if (kind === "roms" && request.method === "GET") {
+      answer(200, "rom");
     } else if (kind === "roms") {
+      catalog.roms = catalog.roms.map((rom) => ({
+        ...rom,
+        isPresent: request.method === "POST",
+      }));
       answer(
         request.method === "DELETE" ? 204 : 200,
         request.method === "DELETE" ? undefined : ["Zelda ROM"],
@@ -207,19 +228,34 @@ const runner: Server = createServer((request, response): void => {
       const text: string | undefined = commands.at(-1);
       answer(200, { lines: text ? [{ id: "1", text: `Did ${text}` }] : [] });
     } else if (action === "events") {
+      while (eventTimes.length < events.length) {
+        eventTimes.push(new Date().toISOString());
+      }
+      const after: string = decodeURIComponent(
+        (request.url ?? "").split("after=")[1] ?? "",
+      );
       const lines = events
-        .splice(0)
-        .map((text) => ({ id: new Date().toISOString(), text }));
+        .map((text, index) => ({ id: eventTimes[index] ?? "", text }))
+        .filter(({ id: at }): boolean => at > after);
       answer(200, { lines });
     } else if (action === "command") {
       commands.push((JSON.parse(body) as { command: string }).command);
       answer(204);
     } else if (action === "reachable") {
       answer(200, { reachable: { 1: [5] }, isUpdating: false });
+    } else if (action === "slots") {
+      slotHashes.push((JSON.parse(body) as { hash: string | null }).hash);
+      answer(200, { needsRestart: false });
+    } else if (action === "progress") {
+      answer(200, { players: { 1: ACTIVITY } });
     } else if (action === "backups") answer(200, { backups: [] });
     else if (action === "files") answer(200, "data");
     else if (action === "start") {
       running.add(id);
+      started.push(
+        (JSON.parse(body) as { slotPasswords: Record<string, string> })
+          .slotPasswords,
+      );
       answer(200, { host: `room-${id}`, port: 38281 });
     } else {
       if (action === "stop" || request.method === "DELETE") running.delete(id);

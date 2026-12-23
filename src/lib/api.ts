@@ -71,3 +71,7 @@ export async function callApi(
 export function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong.";
 }
+
+/** Where the admin can download a ROM. */
+export const romFileUrl = (id: string): string =>
+  `/api/roms/${encodeURIComponent(id)}/file`;

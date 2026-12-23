@@ -1,6 +1,7 @@
 import {
   itemClassifications,
   type Client,
+  type Item,
   type JSONRecord,
   type JSONSerializable,
   type Player,
@@ -42,6 +43,25 @@ export function toHintPlayer(client: Client, slot: number): HintPlayer {
     name: player?.alias ?? info?.name ?? `Player ${String(slot)}`,
     game: info?.game ?? "",
     members: info?.group_members ?? [],
+  };
+}
+
+/** An item in a location, as a hint, whether it was hinted or not. */
+export function itemToHint(
+  client: Client,
+  item: Item,
+  found: boolean,
+): RoomHint {
+  return {
+    id: `${String(item.sender.slot)}:${String(item.locationId)}`,
+    item: item.name,
+    kind: itemKind(item),
+    receiver: toHintPlayer(client, item.receiver.slot),
+    finder: toHintPlayer(client, item.sender.slot),
+    location: item.locationName,
+    entrance: "",
+    found,
+    wantedBy: [],
   };
 }
 

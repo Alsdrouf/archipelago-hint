@@ -5,6 +5,7 @@ import {
   Alert,
   Button,
   Group,
+  Modal,
   Paper,
   Stack,
   Table,
@@ -13,7 +14,9 @@ import {
 } from "@mantine/core";
 import { useState, type ReactElement } from "react";
 
+import { ClickableRow } from "@/components/clickable-row";
 import { ConfirmModal } from "@/components/confirm-modal";
+import { RoomSummaryView } from "@/components/rooms/room-summary-view";
 import { callApi } from "@/lib/api";
 import { formatTime } from "@/lib/format";
 import { useApi, type ApiData } from "@/lib/use-api";
@@ -32,6 +35,8 @@ export function KeptRooms({
   const { data, error, reload }: ApiData<RoomSummary[]> =
     useApi<RoomSummary[]>("/rooms");
   const [asked, setAsked] = useState<Asked | null>(null);
+  /** Whose details are open. */
+  const [shown, setShown] = useState<RoomSummary | null>(null);
   const rooms: RoomSummary[] = (data ?? []).filter(
     ({ isCurrent }: RoomSummary): boolean => !isCurrent,
   );
@@ -42,10 +47,15 @@ export function KeptRooms({
         <Title order={2} size="h4">
           Kept games
         </Title>
+        {rooms.length > 0 && (
+          <Text size="sm" c="dimmed">
+            Click a game to see its players, their progress and files.
+          </Text>
+        )}
         {error !== null && <Alert color="red">{error}</Alert>}
         {rooms.length > 0 && (
           <Table.ScrollContainer minWidth={480}>
-            <Table verticalSpacing="xs">
+            <Table highlightOnHover verticalSpacing="xs">
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Game</Table.Th>
@@ -56,7 +66,10 @@ export function KeptRooms({
               </Table.Thead>
               <Table.Tbody>
                 {rooms.map((room: RoomSummary): ReactElement => (
-                  <Table.Tr key={room.id}>
+                  <ClickableRow
+                    key={room.id}
+                    onOpen={(): void => setShown(room)}
+                  >
                     <Table.Td style={{ overflowWrap: "anywhere" }}>
                       {room.name}
                       {room.state === "lobby" && (
@@ -65,7 +78,7 @@ export function KeptRooms({
                         </Text>
                       )}
                     </Table.Td>
-                    <Table.Td>{room.playerCount}</Table.Td>
+                    <Table.Td>{room.players.length}</Table.Td>
                     <Table.Td>{formatTime(room.lastActiveAt)}</Table.Td>
                     <Table.Td>
                       <Group gap="xs" justify="flex-end" wrap="nowrap">
@@ -92,13 +105,23 @@ export function KeptRooms({
                         </Button>
                       </Group>
                     </Table.Td>
-                  </Table.Tr>
+                  </ClickableRow>
                 ))}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
         )}
       </Stack>
+      {shown !== null && (
+        <Modal
+          opened
+          size="xl"
+          title={shown.name}
+          onClose={(): void => setShown(null)}
+        >
+          <RoomSummaryView room={shown} />
+        </Modal>
+      )}
       {asked !== null && (
         <ConfirmModal
           confirmation={

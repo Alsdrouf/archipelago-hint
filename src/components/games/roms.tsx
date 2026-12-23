@@ -17,7 +17,7 @@ import {
 import { useState, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
-import { callApi, errorMessage } from "@/lib/api";
+import { callApi, errorMessage, romFileUrl } from "@/lib/api";
 import type { ApiData } from "@/lib/use-api";
 
 type Result = { file: string; text: string; isAdded: boolean };
@@ -131,16 +131,28 @@ export function Roms({
                     </Table.Td>
                     <Table.Td ta="right">
                       {rom.isPresent && (
-                        <Button
-                          size="compact-sm"
-                          variant="subtle"
-                          color="gray"
-                          aria-label={`Remove ${rom.name}`}
-                          disabled={sending}
-                          onClick={(): void => setRemoving(rom)}
-                        >
-                          Remove
-                        </Button>
+                        <Group gap="xs" justify="flex-end" wrap="nowrap">
+                          <Button
+                            component="a"
+                            size="compact-sm"
+                            variant="default"
+                            aria-label={`Download ${rom.name}`}
+                            href={romFileUrl(rom.id)}
+                            download={rom.fileName}
+                          >
+                            Download
+                          </Button>
+                          <Button
+                            size="compact-sm"
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Remove ${rom.name}`}
+                            disabled={sending}
+                            onClick={(): void => setRemoving(rom)}
+                          >
+                            Remove
+                          </Button>
+                        </Group>
                       )}
                     </Table.Td>
                   </Table.Tr>

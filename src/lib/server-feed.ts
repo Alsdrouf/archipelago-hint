@@ -21,13 +21,26 @@ export type FeedPartKind =
 
 export type FeedPart =
   | { kind: Exclude<FeedPartKind, "player">; text: string }
-  | { kind: "player"; text: string; color: string; isSelf: boolean };
+  | {
+      kind: "player";
+      text: string;
+      color: string;
+      isSelf: boolean;
+      slot: number;
+    };
+
+/** What a click on a message shows. */
+export type FeedTarget =
+  | { type: "item"; item: Item; found: boolean }
+  /** A check of the player that nobody did yet. */
+  | { type: "location"; name: string };
 
 export type FeedMessage = {
   id: number;
   receivedAt: Date;
   category: FeedCategory;
   parts: readonly FeedPart[];
+  target: FeedTarget | null;
 };
 
 /** The room's messages, in the shape React's `useSyncExternalStore` expects. */
@@ -61,6 +74,7 @@ export function playerPart(
     text,
     color: playerColor(player),
     isSelf: player.slot === self.slot,
+    slot: player.slot,
   };
 }
 
@@ -102,6 +116,22 @@ export function toFeedPart(node: MessageNode, client: Client): FeedPart {
   }
 }
 
+const MISSING: string = "Missing: ";
+
+/** The answer to !missing is plain text. Null when this isn't a line of it. */
+function findMissing(
+  parts: readonly FeedPart[],
+  client: Client,
+): string | null {
+  const [first]: readonly (FeedPart | undefined)[] = parts;
+  if (parts.length !== 1 || !first?.text.startsWith(MISSING)) return null;
+  const name: string = first.text.slice(MISSING.length);
+  const { game } = client.players.self;
+  return client.package.findPackage(game)?.locationTable[name] === undefined
+    ? null
+    : name;
+}
+
 /** Starts recording messages. Call before logging in, so none are missed. */
 export function createServerFeed(client: Client): ServerFeed {
   const listeners: Set<() => void> = new Set<() => void>();
@@ -111,6 +141,7 @@ export function createServerFeed(client: Client): ServerFeed {
   // archipelago.js emits a specific event for each message, then "message".
   let category: FeedCategory = "other";
   let subject: Player | null = null;
+  let target: FeedTarget | null = null;
   const categorize =
     (next: FeedCategory): (() => void) =>
     (): void => {
@@ -129,15 +160,31 @@ export function createServerFeed(client: Client): ServerFeed {
     .on("goaled", setSubject)
     .on("released", setSubject)
     .on("collected", setSubject)
-    .on("itemSent", categorize("item"))
+    .on("itemSent", (_text: string, item: Item): void => {
+      category = "item";
+      target = { type: "item", item, found: true };
+    })
     .on("itemCheated", categorize("item"))
-    .on("itemHinted", categorize("hint"))
+    .on("itemHinted", (_text: string, item: Item, found: boolean): void => {
+      category = "hint";
+      target = { type: "item", item, found };
+    })
     .on("chat", categorize("chat"))
     .on("serverChat", categorize("chat"))
     .on("message", (_text: string, nodes: MessageNode[]): void => {
-      const parts: FeedPart[] = nodes.map((node: MessageNode): FeedPart =>
+      let parts: FeedPart[] = nodes.map((node: MessageNode): FeedPart =>
         toFeedPart(node, client),
       );
+      const missing: string | null = subject
+        ? null
+        : findMissing(parts, client);
+      if (missing !== null) {
+        target = { type: "location", name: missing };
+        parts = [
+          { kind: "text", text: MISSING },
+          { kind: "location", text: missing },
+        ];
+      }
       const message: FeedMessage = {
         id: nextId++,
         receivedAt: new Date(),
@@ -145,9 +192,11 @@ export function createServerFeed(client: Client): ServerFeed {
         parts: subject
           ? splitLeadingName(parts, subject, client.players.self)
           : parts,
+        target,
       };
       category = "other";
       subject = null;
+      target = null;
       messages = [...messages, message].slice(-MAX_MESSAGES);
       for (const listener of listeners) listener();
     });

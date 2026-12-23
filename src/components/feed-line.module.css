@@ -1,0 +1,10 @@
+/* Many of these are next to each other, so they only stand out when pointed at. */
+.link {
+  overflow-wrap: anywhere;
+  text-underline-offset: 4px;
+}
+
+.link:hover,
+.link:focus-visible {
+  text-decoration: underline;
+}

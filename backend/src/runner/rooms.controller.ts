@@ -9,6 +9,7 @@ import {
   Logger,
   NotFoundException,
   Param,
+  ParseIntPipe,
   Post,
   Put,
   Query,
@@ -26,6 +27,8 @@ import {
   YAML_MAX,
   type BackupsResponse,
   type ReachableResponse,
+  type RoomProgressResponse,
+  type SlotPasswordResponse,
   type LogResponse,
 } from "../contract.js";
 import { InternalGuard } from "../shared/internal.guard.js";
@@ -36,6 +39,8 @@ import { Games } from "./games.js";
 import {
   fileName,
   roomId,
+  slotPasswordHash,
+  slotPasswords,
   type CheckedEntry,
   type GameInfo,
   type Generation,
@@ -43,6 +48,7 @@ import {
   type RoomTarget,
 } from "./protocol.js";
 import { QueueFullError } from "./queue.js";
+import { Progress } from "./progress.js";
 import { Reachable } from "./reachable.js";
 import { RoomContainers } from "./room-containers.js";
 import { RoomFiles } from "./room-files.js";
@@ -55,6 +61,7 @@ const ADDRESS = /^[\w.:[\]-]+$/;
 
 const startBody = z.strictObject({
   settings: roomSettings,
+  slotPasswords,
   /** Someone connected, rather than the admin starting it. */
   isWake: z.boolean(),
 });
@@ -63,6 +70,7 @@ const generateBody = z.strictObject({
   address: z.string().regex(ADDRESS),
   players: z.array(z.string().max(YAML_MAX)).min(1),
 });
+const slotPasswordBody = z.strictObject({ hash: slotPasswordHash.nullable() });
 const address = z.string().regex(ADDRESS);
 
 @Controller("rooms")
@@ -80,6 +88,7 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     @Inject(RoomFiles) private readonly files: RoomFiles,
     @Inject(RoomContainers) private readonly containers: RoomContainers,
     @Inject(Games) private readonly games: Games,
+    @Inject(Progress) private readonly progress: Progress,
     @Inject(Reachable) private readonly reachable: Reachable,
   ) {}
 
@@ -198,6 +207,7 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     parse(roomId, id);
     await this.games.forget(id);
     await this.reachable.forget(id);
+    await this.progress.forget(id);
     await this.inTurn(id, async (): Promise<void> => {
       await this.containers.stop(id);
       await this.files.remove(id);
@@ -207,7 +217,11 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
   @Post(":id/start")
   start(@Param("id") id: string, @Body() body: unknown): Promise<RoomTarget> {
     parse(roomId, id);
-    const { settings, isWake } = parse(startBody, body);
+    const {
+      settings,
+      slotPasswords: passwords,
+      isWake,
+    } = parse(startBody, body);
     return this.inTurn(id, async (): Promise<RoomTarget> => {
       if (
         isWake &&
@@ -215,7 +229,7 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
       ) {
         throw new ConflictException("This room has just crashed.");
       }
-      return this.containers.start(id, settings);
+      return this.containers.start(id, settings, passwords);
     });
   }
 
@@ -256,6 +270,11 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     };
   }
 
+  @Get(":id/progress")
+  findProgress(@Param("id") id: string): Promise<RoomProgressResponse> {
+    return this.progress.find(parse(roomId, id));
+  }
+
   @Get(":id/reachable")
   findReachable(@Param("id") id: string): Promise<ReachableResponse> {
     return this.reachable.find(parse(roomId, id));
@@ -270,6 +289,20 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     ) {
       throw new ConflictException("The room isn't running.");
     }
+  }
+
+  /** For a room that runs. Others get the passwords when they start. */
+  @Put(":id/slots/:slot/password")
+  setSlotPassword(
+    @Param("id") id: string,
+    @Param("slot", ParseIntPipe) slot: number,
+    @Body() body: unknown,
+  ): Promise<SlotPasswordResponse> {
+    const { hash } = parse(slotPasswordBody, body);
+    parse(roomId, id);
+    return this.inTurn(id, async (): Promise<SlotPasswordResponse> => ({
+      needsRestart: !(await this.containers.setSlotPassword(id, slot, hash)),
+    }));
   }
 
   @Get(":id/files/:name")

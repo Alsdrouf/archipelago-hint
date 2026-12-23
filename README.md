@@ -1,4 +1,4 @@
-# Archipelago Hint
+# Archipelago Web UI
 
 A [Next.js](https://nextjs.org) app that connects to an [Archipelago](https://archipelago.gg)
 room. It runs with Docker Compose and uses [Mantine](https://mantine.dev) components.
@@ -205,6 +205,14 @@ docker compose -f docker-compose.prod.yml exec api node dist/src/reset-admin.js
 What happens again within an hour is counted in one entry. The logs keep the names of what
 was deleted, never have passwords, and forget everything after 180 days.
 
+The search works like the one of the hints, such as `who: admin and not about: security`, with
+`who`, `what`, `about`, `isProblem`, `name` and `detail`. It starts with `what: any`.
+
+Each room also has its own logs, in the "Logs" tab where the admin manages it and in the
+window of a kept game. They have the settings that players added, changed and removed, what
+the admin did with the room, and the commands that players type with `!`, up to the last
+2,000. They stay as long as the room, and are deleted with it.
+
 `backend/` holds the API: [NestJS](https://nestjs.com) with
 [Better Auth](https://better-auth.com) and PostgreSQL. Browsers only reach it through
 the website, which passes `/api` on to the address in `API_URL`. Without `API_URL`, the
@@ -222,6 +230,7 @@ themselves or bring along. The website checks it right away. Once everyone is re
 admin makes the game, and the room opens. The admin can also go on without waiting, after a
 warning that names who isn't ready. When Archipelago can't place all items, the
 website tries again up to two times. The admin chooses how many games one player can add.
+The admin can add any number, up to 100 games in the room.
 
 The settings can be downloaded as a YAML file while filling them in. Once the game is made,
 players can still view and download their own, and the admin everyone's. They are shown in
@@ -236,12 +245,20 @@ hints as one of them. The admin also finds there:
 - "Manage" next to each player, to release or collect, give an item, tell where an item is
   or give a free hint
 - the name, password, hint cost, and the release, collect and remaining rules
+- whether players can set a password of their own
 - a free hint for everyone after some time of play, and a hint for whoever hasn't found
   anything for a while
 - Discord, to tell a channel when someone reaches their goal, gets a hint or finds something
   important. It needs the address of a webhook, which only the server keeps
 - backups, made every hour while people play and when the room stops, to go back to
 - the spoiler log
+
+Anyone who knows the room's address can connect as any player. To prevent that, the admin
+can let players set a password of their own, when starting the game or later in the
+settings. They set it in the list of players, from the browser that added their settings,
+and enter it in their game in place of the room's password. The admin can set or remove
+everyone's, such as when it is forgotten or for an uploaded game. The website only keeps a
+hash of it. Archipelago itself doesn't have this, so it only works in rooms hosted here.
 
 Only one game can be played at a time. When the admin starts a new one, the website asks
 whether to delete the previous one or to keep it. Kept games are listed on the same page,
@@ -264,7 +281,7 @@ Most of Archipelago's official games work right away. Others are on the "Games" 
   name replaces the older version. Python packages that an `.apworld` asks for aren't
   installed, and Archipelago's own games can't be replaced.
 - **ROMs**: some games need their original file, which only the admin can add. It can
-  have any name, and nobody can download it again. The website finds out which game it
+  have any name, and only the admin can download it again. The website finds out which game it
   belongs to. It doesn't come with any ROM.
 
 An `.apworld` is a program, and players run it on their own computers too. To help the

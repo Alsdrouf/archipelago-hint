@@ -23,6 +23,21 @@ const PlayerSettings = dynamic(
   { loading: NoLoader },
 );
 
+const SlotPasswordModal = dynamic(
+  () =>
+    import("@/components/rooms/slot-password").then(
+      ({ SlotPasswordModal }) => SlotPasswordModal,
+    ),
+  { loading: NoLoader },
+);
+const EnterPasswordModal = dynamic(
+  () =>
+    import("@/components/rooms/slot-password").then(
+      ({ EnterPasswordModal }) => EnterPasswordModal,
+    ),
+  { loading: NoLoader },
+);
+
 type RoomPlayersProps = {
   room: RoomDetails;
   address: RoomAddress;
@@ -36,14 +51,18 @@ export function RoomPlayers({
   const router = useRouter();
   /** Whose settings are open. */
   const [shown, setShown] = useState<RoomPlayer | null>(null);
-  function open({ name }: RoomPlayer): void {
+  /** Whose password is being changed. */
+  const [changing, setChanging] = useState<RoomPlayer | null>(null);
+  /** Whose password is needed to go on. */
+  const [locked, setLocked] = useState<RoomPlayer | null>(null);
+  function open({ name }: RoomPlayer, password: string): void {
     // One connection at a time, and this can be another player.
     closeSession();
     openRoom({
       host: domain,
       port: String(port),
       slot: name,
-      password: room.password,
+      password,
     });
     router.push(`/${DEFAULT_TAB}`);
   }
@@ -83,6 +102,25 @@ export function RoomPlayers({
                         You
                       </Text>
                     )}
+                    {player.hasPassword && (
+                      <Text size="xs" c="dimmed">
+                        Has a password
+                      </Text>
+                    )}
+                    {room.slotPasswords &&
+                      (isOwn || room.management !== null) && (
+                        <Anchor
+                          component="button"
+                          type="button"
+                          size="xs"
+                          aria-label={`Password of ${player.name}`}
+                          onClick={(): void => setChanging(player)}
+                        >
+                          {player.hasPassword
+                            ? "Change password"
+                            : "Set a password"}
+                        </Anchor>
+                      )}
                   </Table.Td>
                   <Table.Td>{player.game}</Table.Td>
                   {hasGoals && (
@@ -120,7 +158,11 @@ export function RoomPlayers({
                         variant={isOwn ? "filled" : "default"}
                         aria-label={`Open the hints of ${player.name}`}
                         disabled={room.state === "stopped"}
-                        onClick={(): void => open(player)}
+                        onClick={(): void =>
+                          player.hasPassword
+                            ? setLocked(player)
+                            : open(player, room.password)
+                        }
                       >
                         Open hints
                       </Button>
@@ -132,6 +174,20 @@ export function RoomPlayers({
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      {changing !== null && (
+        <SlotPasswordModal
+          roomId={room.id}
+          player={changing}
+          onClose={(): void => setChanging(null)}
+        />
+      )}
+      {locked !== null && (
+        <EnterPasswordModal
+          name={locked.name}
+          onEnter={(password: string): void => open(locked, password)}
+          onClose={(): void => setLocked(null)}
+        />
+      )}
       {shown !== null && (
         <PlayerSettings
           roomId={room.id}

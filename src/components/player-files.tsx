@@ -19,6 +19,7 @@ import {
 import dynamic from "next/dynamic";
 import { useState, type ReactElement, type ReactNode } from "react";
 
+import classes from "@/components/feed-line.module.css";
 import { NoLoader } from "@/components/part-loader";
 import { RoomFiles } from "@/components/rooms/room-files";
 import { formatBytes } from "@/lib/format";
@@ -39,6 +40,8 @@ type PlayerFilesProps = {
   slot: number;
   name: string;
   game: string;
+  /** Only underlined when pointed at, for where there are many names. */
+  isQuiet?: boolean;
   /** The name, as the list shows it. */
   children: ReactNode;
 };
@@ -85,7 +88,7 @@ function Files({
   slot,
   game,
   onShowSettings,
-}: Omit<PlayerFilesProps, "name" | "children"> & {
+}: Omit<PlayerFilesProps, "name" | "children" | "isQuiet"> & {
   onShowSettings: (player: RoomPlayer) => void;
 }): ReactElement {
   const room: ApiData<CurrentRoomResponse> =
@@ -143,6 +146,7 @@ function Files({
 /** A player's name that opens what they need to play, in a room of this website. */
 export function PlayerFiles({
   name,
+  isQuiet = false,
   children,
   ...player
 }: PlayerFilesProps): ReactElement {
@@ -167,11 +171,15 @@ export function PlayerFiles({
             title={`Files of ${name}`}
             fz="inherit"
             lh="inherit"
-            style={{
-              textDecoration: "underline dotted",
-              textUnderlineOffset: 4,
-              overflowWrap: "anywhere",
-            }}
+            {...(isQuiet
+              ? { className: classes.link }
+              : {
+                  style: {
+                    textDecoration: "underline dotted",
+                    textUnderlineOffset: 4,
+                    overflowWrap: "anywhere",
+                  },
+                })}
             onClick={(): void => setOpened(!opened)}
           >
             {children}

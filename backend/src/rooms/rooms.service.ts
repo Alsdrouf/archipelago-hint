@@ -2,6 +2,7 @@ import type { Readable } from "node:stream";
 
 import {
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -23,9 +24,11 @@ import type {
   RoomFile,
   RoomLobby,
   RoomPlayer,
+  RoomProgressResponse,
   RoomState,
   RoomStateChange,
   RoomSummary,
+  SlotPasswordResponse,
 } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
 import type {
@@ -34,6 +37,8 @@ import type {
   RoomTarget,
 } from "../runner/protocol.js";
 import { newId } from "../shared/id.js";
+import { RoomCommands } from "./room-commands.service.js";
+import { hashSlotPassword } from "./slot-password.js";
 import { RunnerClient } from "./runner-client.js";
 
 const SLEEP_CHECK_MS = 60_000;
@@ -55,6 +60,7 @@ const NO_GAME: GameInfo = {
     remainingMode: "goal",
     freeHintMinutes: 0,
     stuckHintMinutes: 0,
+    slotPasswords: false,
   },
 };
 
@@ -77,6 +83,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(RunnerClient) private readonly runner: RunnerClient,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(RoomCommands) private readonly commands: RoomCommands,
   ) {}
 
   onModuleInit(): void {
@@ -134,18 +141,27 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
 
   // Showing
 
-  async list(): Promise<RoomSummary[]> {
+  /** Of any room, for the admin. */
+  async summary(id: string): Promise<RoomSummary> {
+    const [room]: RoomSummary[] = await this.list(id);
+    if (!room) throw new NotFoundException("This room doesn't exist.");
+    return room;
+  }
+
+  /** Only the given one, or all of them. */
+  async list(id?: string): Promise<RoomSummary[]> {
     const [rooms, entries, containers] = await Promise.all([
       this.database
         .selectFrom("room")
         .selectAll()
+        .$if(id !== undefined, (query) => query.where("id", "=", id ?? ""))
         .orderBy("isCurrent", "desc")
         .orderBy("lastActiveAt", "desc")
         .execute(),
       this.database
         .selectFrom("roomEntry")
-        .select(({ fn }) => ["roomId", fn.countAll<string>().as("count")])
-        .groupBy("roomId")
+        .select(["roomId", "name", "game"])
+        .orderBy("id")
         .execute(),
       this.runner.list(),
     ]);
@@ -157,14 +173,24 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
         containers.find(({ roomId }): boolean => roomId === room.id),
       ),
       isCurrent: room.isCurrent,
-      playerCount:
+      players:
         room.stage === "game"
-          ? room.game.players.length
-          : Number(
-              entries.find(({ roomId }): boolean => roomId === room.id)
-                ?.count ?? 0,
-            ),
+          ? room.game.players.map(({ slot, name, game }) => ({
+              slot,
+              name,
+              game,
+            }))
+          : entries
+              .filter(({ roomId }): boolean => roomId === room.id)
+              .map(({ name, game }, index) => ({
+                slot: index + 1,
+                name,
+                game,
+              })),
       createdAt: room.createdAt.toISOString(),
+      startedAt: room.isStartKnown
+        ? (room.startedAt?.toISOString() ?? null)
+        : "unknown",
       lastActiveAt: room.lastActiveAt.toISOString(),
     }));
   }
@@ -179,9 +205,26 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   /** What everyone sees. Null when there is no room. */
   async current(viewer: Viewer): Promise<RoomDetails | null> {
     const room: Room | undefined = await this.findCurrent();
-    if (!room) return null;
+    return room ? this.describe(room, viewer) : null;
+  }
+
+  /** Of any room, for the admin. */
+  async details(id: string, viewer: Viewer): Promise<RoomDetails> {
+    return this.describe(await this.findAny(id), viewer);
+  }
+
+  /** How far the players are, of any room, for the admin. */
+  async progress(id: string): Promise<RoomProgressResponse> {
+    const { stage }: Room = await this.findAny(id);
+    if (stage !== "game") {
+      throw new ConflictException("This room has no game yet.");
+    }
+    return this.runner.progress(id);
+  }
+
+  private async describe(room: Room, viewer: Viewer): Promise<RoomDetails> {
     const { id, game } = room;
-    const [containers, players, entries] = await Promise.all([
+    const [containers, players, entries, passwords] = await Promise.all([
       this.runner.list(),
       this.database
         .selectFrom("roomPlayer")
@@ -195,7 +238,13 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
         .where("roomId", "=", id)
         .orderBy("id")
         .execute(),
+      this.database
+        .selectFrom("slotPassword")
+        .select("slot")
+        .where("roomId", "=", id)
+        .execute(),
     ]);
+    const { slotPasswords } = room.settings;
     const settingsOf = (slot: number): number | null => {
       const entry = entries[slot - 1];
       return entry && (viewer.isAdmin || entry.playerId === viewer.playerId)
@@ -210,6 +259,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
         containers.find(({ roomId }): boolean => roomId === id),
       ),
       password: room.settings.password,
+      slotPasswords,
       lobby: await this.lobby(room, viewer),
       version: game.version,
       players: game.players.map((player): RoomPlayer => ({
@@ -224,6 +274,9 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
             slot === player.slot && playerId === viewer.playerId,
         ),
         settingsId: settingsOf(player.slot),
+        hasPassword:
+          slotPasswords &&
+          passwords.some(({ slot }): boolean => slot === player.slot),
       })),
       management: viewer.isAdmin
         ? {
@@ -270,6 +323,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   async createLobby({
     name,
     gamesPerPlayer,
+    slotPasswords,
     previous,
   }: NewLobby): Promise<string> {
     const id: string = newId();
@@ -284,11 +338,11 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
           stage: "lobby",
           gamesPerPlayer,
           game: JSON.stringify(NO_GAME),
-          settings: JSON.stringify(NO_GAME.settings),
+          settings: JSON.stringify({ ...NO_GAME.settings, slotPasswords }),
         })
         .execute(),
     );
-    await this.audit.record("admin", "room.create", name);
+    await this.audit.record("admin", "room.create", { id, name });
     return id;
   }
 
@@ -335,7 +389,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     await this.audit.record(
       "admin",
       "room.reopen",
-      name,
+      { id: newRoomId, name },
       previous === "keep" ? "Kept the previous game" : null,
     );
     return newRoomId;
@@ -344,6 +398,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   async create(
     name: string,
     game: Readable,
+    slotPasswords: boolean,
     previous: PreviousRoom,
   ): Promise<string> {
     const id: string = newId();
@@ -359,7 +414,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
             isCurrent: true,
             enabled: true,
             game: JSON.stringify(info),
-            settings: JSON.stringify(info.settings),
+            settings: JSON.stringify({ ...info.settings, slotPasswords }),
           })
           .execute(),
       );
@@ -367,7 +422,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       await this.runner.remove(id);
       throw error;
     }
-    await this.audit.record("admin", "room.import", name);
+    await this.audit.record("admin", "room.import", { id, name });
     return id;
   }
 
@@ -382,7 +437,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
         .where("id", "=", id)
         .execute(),
     );
-    await this.audit.record("admin", "room.open", name);
+    await this.audit.record("admin", "room.open", { id, name });
   }
 
   /** Makes place for another current room, which the action adds or changes. */
@@ -419,14 +474,14 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     if (!old) return;
     if (old.stage === "generating") await this.runner.forgetGeneration(old.id);
     if (previous === "delete") await this.remove(old.id);
-    else if (old.stage === "game") await this.runner.stop(old.id);
+    else if (old.stage === "game") await this.stopServer(old.id);
   }
 
   async remove(id: string): Promise<void> {
     const { name }: Room = await this.findAny(id);
     await this.runner.remove(id);
     await this.database.deleteFrom("room").where("id", "=", id).execute();
-    await this.audit.record("admin", "room.delete", name);
+    await this.audit.record("admin", "room.delete", { id, name });
   }
 
   // Managing
@@ -460,7 +515,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     await this.audit.record(
       "admin",
       "room.change",
-      name ?? room.name,
+      { id, name: name ?? room.name },
       changes.filter(Boolean).join(", ") || null,
     );
   }
@@ -472,9 +527,9 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       .set({ enabled: action !== "stop", lastActiveAt: new Date() })
       .where("id", "=", id)
       .execute();
-    if (action !== "start") await this.runner.stop(id);
-    if (action !== "stop") await this.runner.start(id, room.settings, false);
-    await this.audit.record("admin", `room.${action}`, room.name);
+    if (action !== "start") await this.stopServer(id);
+    if (action !== "stop") await this.startServer(room, false);
+    await this.audit.record("admin", `room.${action}`, { id, name: room.name });
   }
 
   async restore(id: string, backup: string): Promise<void> {
@@ -482,7 +537,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     const wasRunning: boolean = await this.isRunning(id);
     await this.runner.restore(id, backup);
     if (wasRunning) await this.start(id);
-    await this.audit.record("admin", "room.restore", name, backup);
+    await this.audit.record("admin", "room.restore", { id, name }, backup);
   }
 
   private async isRunning(id: string): Promise<boolean> {
@@ -494,24 +549,115 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
 
   private async restartIfRunning(id: string): Promise<void> {
     if (!(await this.isRunning(id))) return;
-    await this.runner.stop(id);
+    await this.stopServer(id);
     await this.start(id);
   }
 
   private async start(id: string): Promise<void> {
-    const { settings } = await this.find(id);
-    await this.runner.start(id, settings, false);
+    await this.startServer(await this.find(id), false);
+  }
+
+  private async stopServer(id: string): Promise<void> {
+    await this.commands.collect(id);
+    await this.runner.stop(id);
+  }
+
+  private async startServer(
+    { id, settings }: Pick<Room, "id" | "settings">,
+    isWaking: boolean,
+  ): Promise<RoomTarget> {
+    const passwords = settings.slotPasswords
+      ? await this.database
+          .selectFrom("slotPassword")
+          .select(["slot", "hash"])
+          .where("roomId", "=", id)
+          .execute()
+      : [];
+    const target: RoomTarget = await this.runner.start(
+      id,
+      settings,
+      Object.fromEntries(
+        passwords.map(({ slot, hash }): [string, string] => [
+          String(slot),
+          hash,
+        ]),
+      ),
+      isWaking,
+    );
+    await this.database
+      .updateTable("room")
+      .set({ startedAt: new Date() })
+      .where("id", "=", id)
+      .where("startedAt", "is", null)
+      .where("isStartKnown", "=", true)
+      .execute();
+    return target;
   }
 
   // Playing
 
-  /** Players only get the files that they play with. */
+  /** Null removes the password. */
+  async setSlotPassword(
+    { isAdmin, playerId }: Viewer,
+    id: string,
+    slot: number,
+    password: string | null,
+  ): Promise<SlotPasswordResponse> {
+    const { game, settings }: Room = await this.findGame(id);
+    const player = game.players.find((one): boolean => one.slot === slot);
+    if (!player) throw new NotFoundException("This player doesn't exist.");
+    if (!settings.slotPasswords) {
+      throw new ConflictException(
+        "The admin didn't turn on passwords for players in this room.",
+      );
+    }
+    const owner = await this.database
+      .selectFrom("roomPlayer")
+      .select("playerId")
+      .where("roomId", "=", id)
+      .where("slot", "=", slot)
+      .executeTakeFirst();
+    if (!isAdmin && (!owner || owner.playerId !== playerId)) {
+      throw new ForbiddenException("This is someone else's game.");
+    }
+    const hash: string | null =
+      password === null ? null : await hashSlotPassword(password);
+    if (hash === null) {
+      await this.database
+        .deleteFrom("slotPassword")
+        .where("roomId", "=", id)
+        .where("slot", "=", slot)
+        .execute();
+    } else {
+      await this.database
+        .insertInto("slotPassword")
+        .values({ roomId: id, slot, hash })
+        .onConflict((conflict) =>
+          conflict.columns(["roomId", "slot"]).doUpdateSet({ hash }),
+        )
+        .execute();
+    }
+    const response: SlotPasswordResponse = await this.runner.setSlotPassword(
+      id,
+      slot,
+      hash,
+    );
+    await this.audit.record(
+      isAdmin ? "admin" : "player",
+      hash === null ? "player.unlock" : "player.lock",
+      { id: null, name: player.name, roomId: id },
+      player.game,
+    );
+    return response;
+  }
+
+  /** Players only get the files that they play with, of the current room. */
   async openFile(
     { isAdmin }: Viewer,
     id: string,
     name: string,
   ): Promise<Response> {
-    const { game }: Room = await this.find(id);
+    const { game }: Room = await (isAdmin ? this.findAny(id) : this.find(id));
     const file = game.files.find((one): boolean => one.name === name);
     if (!file || ((file.isSpoiler || file.slot === null) && !isAdmin)) {
       throw new NotFoundException("This file doesn't exist.");
@@ -530,7 +676,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       .where("enabled", "=", true)
       .returning(["id", "settings"])
       .executeTakeFirst();
-    return room ? this.runner.start(room.id, room.settings, true) : null;
+    return room ? this.startServer(room, true) : null;
   }
 
   async markActive(): Promise<void> {
@@ -561,7 +707,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       )
       .execute();
     for (const { id } of unused) {
-      await this.runner.stop(id);
+      await this.stopServer(id);
       this.logger.log(`Room ${id} went to sleep.`);
     }
   }

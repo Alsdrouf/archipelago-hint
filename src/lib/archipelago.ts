@@ -50,7 +50,9 @@ function describeError(
     }
     if (error.errors.includes("InvalidPassword")) {
       return new ConnectError(
-        details.password ? "Wrong password." : "This room needs a password.",
+        details.password
+          ? "Wrong password."
+          : "This room or player needs a password.",
         "password",
       );
     }

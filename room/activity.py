@@ -20,6 +20,7 @@ PROGRESSION = 0b001
 # Clients with these tags only look at the room.
 WATCHING = {"HintGame", "Tracker", "TextOnly"}
 TEAM = 0
+COMMAND_MAX = 500
 
 
 class Activity:
@@ -131,7 +132,7 @@ class Activity:
             )
 
     def report(self, kind: str, **details) -> None:
-        """For the website, which can pass it on to Discord. The console hides it."""
+        """For the website, for Discord and the logs of the room. The console hides it."""
         print("@event " + json.dumps({"type": kind, **details}), flush=True)
 
     # What happens
@@ -165,6 +166,12 @@ class Activity:
             self.last_check[slot] = now
             self.without_check[slot] = 0
         self.is_changed = True
+
+    def on_command(self, slot: int, text: str) -> None:
+        # Nothing after "!admin", as that can be a password.
+        if text.lower().startswith("!admin"):
+            text = "!admin"
+        self.report("command", player=self.name(slot), text=text[:COMMAND_MAX])
 
     def on_goal(self, slot: int) -> None:
         self.finished[slot] = int(time.time())
@@ -279,6 +286,7 @@ def install(room_id: str, settings: dict) -> None:
     set_save = context.set_save
     on_goal = context.on_goal_achieved
     notify_hints = context.notify_hints
+    process = MultiServer.ClientMessageProcessor.__call__
 
     def register_and_keep(ctx, team, slot, locations, count_activity=True):
         locations = list(locations)
@@ -317,6 +325,11 @@ def install(room_id: str, settings: dict) -> None:
         notify_hints(self, team, hints, *arguments, **options)
         self.activity.on_hints(new)
 
+    def process_and_keep(self, raw: str):
+        if raw.startswith(self.marker):
+            self.ctx.activity.on_command(self.client.slot, raw)
+        return process(self, raw)
+
     def free_hint(self, player_name: str) -> bool:
         """Give a player a hint that costs them nothing, for what they want."""
         player = self.resolve_player(player_name)
@@ -336,6 +349,7 @@ def install(room_id: str, settings: dict) -> None:
     context.set_save = load_with
     context.on_goal_achieved = goal_and_keep
     context.notify_hints = notify_and_keep
+    MultiServer.ClientMessageProcessor.__call__ = process_and_keep
     context.start_activity = lambda self: setattr(
         self, "activity", Activity(self, room_id, settings)
     )

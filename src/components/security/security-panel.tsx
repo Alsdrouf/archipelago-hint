@@ -1,11 +1,10 @@
 "use client";
 
 import type { SignInMethods } from "@api/contract";
-import { Alert, Loader, Stack, Title } from "@mantine/core";
+import { Alert, Loader, Stack, VisuallyHidden } from "@mantine/core";
 import type { ReactElement } from "react";
 
 import { AdminGate } from "@/components/admin-gate";
-import { Breadcrumb } from "@/components/breadcrumb";
 import { PasskeysSection } from "@/components/security/passkeys";
 import { PasswordSection } from "@/components/security/password";
 import { TwoFactorSection } from "@/components/security/two-factor";
@@ -46,10 +45,7 @@ function Sections(): ReactElement {
 export function SecurityPanel(): ReactElement {
   return (
     <Stack>
-      <Breadcrumb current="Admin sign-in" />
-      <Title order={1} size="h2">
-        Admin sign-in
-      </Title>
+      <VisuallyHidden component="h1">Admin sign-in</VisuallyHidden>
       <AdminGate>
         <Sections />
       </AdminGate>

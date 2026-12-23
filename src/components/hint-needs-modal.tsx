@@ -36,6 +36,8 @@ type HintNeedsModalProps = {
   client: Client;
   /** The hint, or the item received from there without one. */
   hintId: HintId | null;
+  /** The one to show, when it may be neither. */
+  extra?: RoomHint;
   room: LinkedHints;
   self: { slot: number };
   /** Opens another hint from the small map. */
@@ -46,6 +48,7 @@ type HintNeedsModalProps = {
 export function HintNeedsModal({
   client,
   hintId,
+  extra,
   room,
   self,
   onPick,
@@ -59,9 +62,13 @@ export function HintNeedsModal({
   const received: HintLinks | null = useMemo(
     (): HintLinks | null =>
       needsReceived
-        ? linkReceived(client, { hints, linked: roomLinked, needs: roomNeeds })
+        ? linkReceived(
+            client,
+            { hints, linked: roomLinked, needs: roomNeeds },
+            extra,
+          )
         : null,
-    [client, needsReceived, hints, roomLinked, roomNeeds],
+    [client, needsReceived, hints, roomLinked, roomNeeds, extra],
   );
   const { linked, needs, ruleNeeds }: HintLinks = received ?? room;
   const hint: LinkedHint | undefined = linked.find(

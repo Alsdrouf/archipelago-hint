@@ -61,7 +61,8 @@ COPY --from=source /archipelago/LICENSE /archipelago/MultiServer.py /archipelago
   /archipelago/Options.py /archipelago/settings.py ./
 COPY --from=source /archipelago/apmw ./apmw
 COPY --from=speedups /archipelago/_speedups*.so ./
-COPY serve.py read_game.py goals.py activity.py ./
+COPY serve.py read_game.py goals.py activity.py progress.py reach.py \
+  slot_passwords.py ./
 RUN python -m compileall -q .
 # The part of the system that may be written to is in memory.
 ENV HOME=/tmp

@@ -3,7 +3,7 @@
  * straight from here, so this file must not import anything.
  */
 
-export const APP_NAME = "Archipelago Hint";
+export const APP_NAME = "Archipelago Web UI";
 
 export const PASSWORD_MIN = 10;
 export const PASSWORD_MAX = 128;
@@ -71,7 +71,15 @@ export const AUDIT_KINDS = {
     "room.delete",
     "room.crash",
   ],
-  players: ["player.add", "player.change", "player.remove"],
+  players: [
+    "player.add",
+    "player.change",
+    "player.remove",
+    "player.lock",
+    "player.unlock",
+  ],
+  /** What players type with "!". Only in the log of their room. */
+  commands: ["player.command"],
   games: [
     "apworld.add",
     "apworld.approve",
@@ -108,10 +116,24 @@ export const AUDIT_PROBLEMS: readonly AuditAction[] = [
   "requests.blocked",
   "website.error",
 ];
-export type AuditFilter = AuditKind | "problems";
+
+/** What to look for in the logs. An empty "all" matches everything. */
+export type AuditQuery =
+  | { all: AuditQuery[] }
+  | { some: AuditQuery[] }
+  | { not: AuditQuery }
+  | { actions: AuditAction[] }
+  /** An AuditActor, "any", or a part of a player's name. */
+  | { who: string }
+  /** A part of the name that it is about, of the detail, or of any of it. */
+  | { name: string }
+  | { detail: string }
+  | { text: string };
+export const AUDIT_QUERY_MAX = 8000;
 
 /** A visitor is someone who isn't known, such as before signing in. */
-export type AuditActor = "admin" | "player" | "visitor" | "website";
+export const AUDIT_ACTORS = ["admin", "player", "visitor", "website"] as const;
+export type AuditActor = (typeof AUDIT_ACTORS)[number];
 
 export type AuditEntry = {
   id: number;
@@ -123,10 +145,30 @@ export type AuditEntry = {
   action: AuditAction;
   /** The name of what it was done to, or the address that it came from. */
   target: string;
+  /**
+   * Whether the room, settings or game file is still there. Null when it is about
+   * something else, or when it isn't known, as for older entries.
+   */
+  subject: "there" | "deleted" | null;
   detail: string | null;
 };
 
-/** GET /api/audit?search=&kind=&page= */
+/** GET /api/audit/:id/subject. What an entry is about, as it is now. */
+export type AuditSubject =
+  | { type: "room"; room: RoomSummary }
+  | {
+      type: "settings";
+      name: string;
+      game: string;
+      yaml: string;
+      roomName: string;
+    }
+  | { type: "apworld"; apworld: Apworld };
+
+/**
+ * GET /api/audit?query=&page= for everything, with an AuditQuery as JSON, and GET /api/audit/rooms/:id with
+ * the same options for one room. That one is deleted together with the room.
+ */
 export type AuditResponse = {
   entries: AuditEntry[];
   /** How many match, over all pages. */
@@ -162,6 +204,8 @@ export type RoomSettings = {
   freeHintMinutes: number;
   /** Playing time without a check after which they get a hint. 0 is never. */
   stuckHintMinutes: number;
+  /** Whether players can protect their slot with a password of their own. */
+  slotPasswords: boolean;
 };
 export const HINT_MINUTES_MAX: number = 24 * 60;
 
@@ -263,6 +307,29 @@ export type RoomPlayer = {
    * someone else's, or when the game wasn't made on this website.
    */
   settingsId: number | null;
+  /** Whether only a password of their own opens this slot. */
+  hasPassword: boolean;
+};
+
+export const SLOT_PASSWORD_MIN = 4;
+
+/**
+ * PUT /api/rooms/:id/players/:slot/password. For whose settings it was made with, and
+ * the admin. DELETE removes it.
+ */
+export type SlotPasswordChange = { password: string };
+export type SlotPasswordResponse = {
+  /** When the room still runs with an older version, which can't check it yet. */
+  needsRestart: boolean;
+};
+
+/**
+ * GET /api/rooms/:id/progress. Only for the admin, also for rooms that were kept. It is
+ * up to a minute old while the room runs.
+ */
+export type RoomProgressResponse = {
+  /** By slot. */
+  players: Record<string, PlayerActivity>;
 };
 
 /** GET /api/rooms. Only for the admin. */
@@ -272,9 +339,15 @@ export type RoomSummary = {
   state: RoomState;
   /** The one that people can play. The others are kept for later. */
   isCurrent: boolean;
-  playerCount: number;
+  /** Those of a lobby are the ones who added a game so far. */
+  players: Pick<RoomPlayer, "slot" | "name" | "game">[];
   /** ISO 8601. */
   createdAt: string;
+  /**
+   * When its server started for the first time. Null when it never did, and "unknown"
+   * for games from before this was recorded.
+   */
+  startedAt: string | null;
   lastActiveAt: string;
 };
 
@@ -293,6 +366,7 @@ export type LobbyEntry = {
 };
 
 export type RoomLobby = {
+  /** Not a limit for the admin. */
   gamesPerPlayer: number;
   entries: LobbyEntry[];
   /** Why the last try to generate failed. */
@@ -309,6 +383,7 @@ export type PreviousRoom = (typeof PREVIOUS_ROOM)[number];
 export type NewLobby = {
   name: string;
   gamesPerPlayer: number;
+  slotPasswords: boolean;
   previous: PreviousRoom;
 };
 
@@ -494,11 +569,14 @@ export type Rom = {
 /** GET /api/rooms/current. Null when there is none. */
 export type CurrentRoomResponse = { room: RoomDetails | null };
 
+/** GET /api/rooms/:id/details gives the admin those of any room. */
 export type RoomDetails = {
   id: string;
   name: string;
   state: RoomState;
   password: string;
+  /** Whether players can set a password for their slot. */
+  slotPasswords: boolean;
   /** Null once there is a game. */
   lobby: RoomLobby | null;
   version: string;

@@ -92,7 +92,7 @@ export class ProblemWatch implements OnModuleInit, OnApplicationShutdown {
     await this.audit.record(
       "website",
       "room.crash",
-      room.name,
+      { id, name: room.name },
       reason,
       crashedAt,
     );

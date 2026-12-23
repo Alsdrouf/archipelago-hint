@@ -25,6 +25,7 @@ export const roomSettings: z.ZodType<RoomSettings> = z.strictObject({
   remainingMode: z.enum(REMAINING_MODES),
   freeHintMinutes: hintMinutes,
   stuckHintMinutes: hintMinutes,
+  slotPasswords: z.boolean().default(false),
 });
 
 export const commandBody: z.ZodType<{ command: string }> = z.strictObject({

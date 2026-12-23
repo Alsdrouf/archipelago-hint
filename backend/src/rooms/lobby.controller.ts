@@ -37,6 +37,7 @@ import { RunnerClient } from "./runner-client.js";
 const lobbyBody: z.ZodType<NewLobby> = z.strictObject({
   name: roomName,
   gamesPerPlayer,
+  slotPasswords: z.boolean().default(false),
   previous: previousRoom,
 });
 const yamlBody: z.ZodType<EntryYaml> = z.strictObject({

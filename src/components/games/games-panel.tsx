@@ -1,10 +1,9 @@
 "use client";
 
 import type { Apworld, Rom } from "@api/contract";
-import { Stack, Title } from "@mantine/core";
+import { Stack, VisuallyHidden } from "@mantine/core";
 import type { ReactElement } from "react";
 
-import { Breadcrumb } from "@/components/breadcrumb";
 import { AddedGames } from "@/components/games/added-games";
 import { Roms } from "@/components/games/roms";
 import { useSite } from "@/lib/site-store";
@@ -39,10 +38,7 @@ export function GamesPanel(): ReactElement {
   const { isAdmin } = useSite();
   return (
     <Stack>
-      <Breadcrumb current="Games" />
-      <Title order={1} size="h2">
-        Games
-      </Title>
+      <VisuallyHidden component="h1">Games</VisuallyHidden>
       {isAdmin ? <AdminLists /> : <PlayerList />}
     </Stack>
   );

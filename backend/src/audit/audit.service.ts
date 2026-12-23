@@ -1,23 +1,49 @@
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { sql, type Kysely, type SelectQueryBuilder } from "kysely";
 
 import {
   AUDIT_KINDS,
-  AUDIT_PROBLEMS,
   type AuditAction,
   type AuditActor,
   type AuditEntry,
-  type AuditFilter,
+  type AuditQuery,
   type AuditResponse,
 } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
-import { containing } from "../shared/like.js";
+import { toCondition } from "./audit-query.js";
 
 const PAGE_SIZE = 50;
 const DETAIL_MAX = 500;
 /** The same thing again within this time is counted, instead of listed again. */
 const REPEAT_MS: number = 60 * 60 * 1000;
 const KEEP_MS: number = 180 * 24 * 60 * 60 * 1000;
+
+/** What an entry can lead to, by the first part of its action. */
+const SUBJECTS = {
+  room: "room",
+  player: "roomEntry",
+  apworld: "apworld",
+} as const;
+type SubjectTable = (typeof SUBJECTS)[keyof typeof SUBJECTS];
+const REMOVALS: readonly AuditAction[] = [
+  "room.delete",
+  "player.remove",
+  "apworld.remove",
+];
+
+/** Something with an id, so that the entry can lead to it. */
+export type Subject = {
+  /** Null for a player, who has none. */
+  id: string | null;
+  name: string;
+  /** Where it is, when it isn't a room itself. */
+  roomId?: string;
+};
+
+function subjectTable(action: AuditAction): SubjectTable | null {
+  const [kind = ""]: string[] = action.split(".");
+  return kind in SUBJECTS ? SUBJECTS[kind as keyof typeof SUBJECTS] : null;
+}
 
 /** What happened with the rooms and games. The names stay after deleting. */
 @Injectable()
@@ -32,25 +58,41 @@ export class AuditService {
   async record(
     actor: AuditActor,
     action: AuditAction,
-    target: string,
+    target: string | Subject,
     detail: string | null = null,
     /** When it happened, if that isn't now. */
     createdAt?: Date,
   ): Promise<void> {
+    const subject: Subject =
+      typeof target === "string" ? { id: null, name: target } : target;
+    const roomId: string | null =
+      subject.roomId ?? (subjectTable(action) === "room" ? subject.id : null);
     try {
       await this.database
         .insertInto("audit")
         .values({
           actor,
           action,
-          target,
+          target: subject.name,
+          subjectId: subject.id,
+          // The room can be gone by now.
+          roomId: sql<
+            string | null
+          >`(select id from room where id = ${roomId})`,
           detail: detail?.slice(0, DETAIL_MAX) ?? null,
           ...(createdAt && { createdAt }),
         })
         .execute();
       await this.database
         .deleteFrom("audit")
-        .where("createdAt", "<", new Date(Date.now() - KEEP_MS))
+        // The log of a room stays as long as the room.
+        .where("roomId", "is", null)
+        .where((expression) =>
+          expression.or([
+            expression("createdAt", "<", new Date(Date.now() - KEEP_MS)),
+            expression("action", "in", [...AUDIT_KINDS.commands]),
+          ]),
+        )
         .execute();
     } catch (error: unknown) {
       // Not an error, as those are written down here too.
@@ -97,28 +139,32 @@ export class AuditService {
   }
 
   async list(
-    search: string,
-    kind: AuditFilter | null,
+    query: AuditQuery,
     page: number,
+    /** Only what happened in this room, with the commands of its players. */
+    roomId: string | null = null,
   ): Promise<AuditResponse> {
-    const pattern: string = containing(search);
     let matching: SelectQueryBuilder<Database, "audit", object> = this.database
       .selectFrom("audit")
-      .where((expression) =>
-        expression.or(
-          (["actor", "target", "detail"] as const).map((column) =>
-            expression(column, "ilike", pattern),
-          ),
-        ),
-      );
-    if (kind !== null) {
-      matching = matching.where("action", "in", [
-        ...(kind === "problems" ? AUDIT_PROBLEMS : AUDIT_KINDS[kind]),
-      ]);
-    }
+      .where(toCondition(query));
+    matching =
+      roomId === null
+        ? matching
+            .where("action", "not in", [...AUDIT_KINDS.commands])
+            .where("createdAt", ">=", new Date(Date.now() - KEEP_MS))
+        : matching.where("roomId", "=", roomId);
     const [entries, { total }] = await Promise.all([
       matching
-        .selectAll()
+        .select([
+          "id",
+          "createdAt",
+          "count",
+          "actor",
+          "action",
+          "target",
+          "subjectId",
+          "detail",
+        ])
         .orderBy("createdAt", "desc")
         .orderBy("id", "desc")
         .limit(PAGE_SIZE)
@@ -128,13 +174,60 @@ export class AuditService {
         .select((expression) => expression.fn.countAll<string>().as("total"))
         .executeTakeFirstOrThrow(),
     ]);
+    const left: ReadonlySet<string> = await this.findLeft(entries);
     return {
-      entries: entries.map(({ createdAt, ...entry }): AuditEntry => ({
-        ...entry,
-        createdAt: createdAt.toISOString(),
-      })),
+      entries: entries.map(({ createdAt, subjectId, ...entry }): AuditEntry => {
+        const table: SubjectTable | null = subjectTable(entry.action);
+        let subject: AuditEntry["subject"] = null;
+        if (REMOVALS.includes(entry.action)) subject = "deleted";
+        else if (table !== null && subjectId !== null) {
+          subject = left.has(`${table}:${subjectId}`) ? "there" : "deleted";
+        }
+        return { ...entry, subject, createdAt: createdAt.toISOString() };
+      }),
       total: Number(total),
       pageSize: PAGE_SIZE,
     };
+  }
+
+  /** Which of what they are about still exists, as "table:id". */
+  private async findLeft(
+    entries: { action: AuditAction; subjectId: string | null }[],
+  ): Promise<ReadonlySet<string>> {
+    const left: Set<string> = new Set<string>();
+    for (const table of Object.values(SUBJECTS)) {
+      const ids: string[] = entries.flatMap(
+        ({ action, subjectId }): string[] =>
+          subjectId !== null && subjectTable(action) === table
+            ? [subjectId]
+            : [],
+      );
+      if (ids.length === 0) continue;
+      // Those of settings are numbers.
+      const { rows } = await sql<{ id: string }>`
+        select id::text as id from ${sql.table(table)}
+        where id::text in (${sql.join(ids)})
+      `.execute(this.database);
+      for (const { id } of rows) left.add(`${table}:${id}`);
+    }
+    return left;
+  }
+
+  /** What an entry is about. */
+  async findSubject(
+    entryId: number,
+  ): Promise<{ table: SubjectTable; id: string }> {
+    const entry = await this.database
+      .selectFrom("audit")
+      .select(["action", "subjectId"])
+      .where("id", "=", entryId)
+      .executeTakeFirst();
+    const table: SubjectTable | null = entry
+      ? subjectTable(entry.action)
+      : null;
+    if (table === null || !entry?.subjectId) {
+      throw new NotFoundException("It isn't known what this entry is about.");
+    }
+    return { table, id: entry.subjectId };
   }
 }

@@ -8,15 +8,9 @@ import {
   Stack,
   Table,
   Text,
-  TextInput,
 } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
-import {
-  useState,
-  type ChangeEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 
 import { useApi, type ApiData } from "@/lib/use-api";
 
@@ -24,14 +18,13 @@ const SEARCH_DELAY_MS = 300;
 
 type Found = { total: number; pageSize: number };
 
-type SearchedTableProps<T extends Found> = {
+type PagedTableProps<T extends Found> = {
   /** Where the API has it. */
   path: string;
-  /** Another way to filter, which the API gets too. */
-  filter?: { name: string; value: string | null; input: ReactNode };
+  /** What to look for, as the API wants it. */
+  query: string;
   /** What the rows are, for one and for several. */
   nouns: readonly [string, string];
-  placeholder: string;
   minWidth: number;
   /** How often to look for new ones. */
   refreshMs?: number;
@@ -41,34 +34,30 @@ type SearchedTableProps<T extends Found> = {
 };
 
 /** A table of the API that is too long to load at once. */
-export function SearchedTable<T extends Found>({
+export function PagedTable<T extends Found>({
   path,
-  filter,
+  query,
   nouns: [one, several],
-  placeholder,
   minWidth,
   refreshMs,
   head,
   children,
-}: SearchedTableProps<T>): ReactElement {
-  const [search, setSearch] = useState<string>("");
-  const [debouncedSearch] = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
+}: PagedTableProps<T>): ReactElement {
   const [page, setPage] = useState<number>(1);
-  const filterValue: string | null = filter?.value ?? null;
-  const [shownFilter, setShownFilter] = useState<string | null>(filterValue);
-  // Another filter starts at the first page again.
-  if (filterValue !== shownFilter) {
-    setShownFilter(filterValue);
+  const [shownQuery, setShownQuery] = useState<string>(query);
+  // Another search starts at the first page again.
+  if (query !== shownQuery) {
+    setShownQuery(query);
     setPage(1);
   }
+  const [debouncedQuery] = useDebouncedValue(query, SEARCH_DELAY_MS);
 
-  const query: string = new URLSearchParams({
-    search: debouncedSearch,
+  const parameters: string = new URLSearchParams({
+    query: debouncedQuery,
     page: String(page),
-    ...(filter && filterValue !== null && { [filter.name]: filterValue }),
   }).toString();
   const { data: found, error }: ApiData<T> = useApi<T>(
-    `${path}?${query}`,
+    `${path}?${parameters}`,
     refreshMs,
   );
   const pages: number = found ? Math.ceil(found.total / found.pageSize) : 0;
@@ -76,19 +65,6 @@ export function SearchedTable<T extends Found>({
   if (found && page > Math.max(1, pages)) setPage(Math.max(1, pages));
   return (
     <Stack>
-      <Group>
-        <TextInput
-          aria-label={`Search ${several}`}
-          placeholder={placeholder}
-          flex="1 1 200px"
-          value={search}
-          onChange={(event: ChangeEvent<HTMLInputElement>): void => {
-            setSearch(event.currentTarget.value);
-            setPage(1);
-          }}
-        />
-        {filter?.input}
-      </Group>
       {error !== null && (
         <Alert color="red" title={`Couldn't load the ${several}`}>
           {error}

@@ -2,13 +2,28 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import { hidePasswords } from "../src/audit/hide-passwords.js";
-import type { AuditEntry, AuditResponse } from "../src/contract.js";
+import {
+  AUDIT_KINDS,
+  AUDIT_PROBLEMS,
+  type AuditEntry,
+  type AuditKind,
+  type AuditQuery,
+  type AuditResponse,
+  type AuditSubject,
+  type RoomDetails,
+} from "../src/contract.js";
 import { AuditService } from "../src/audit/audit.service.js";
 import { ProblemWatch } from "../src/audit/problem-watch.service.js";
 import { openDatabase } from "../src/database/database.js";
 import { RunnerClient } from "../src/rooms/runner-client.js";
 import { describeBrowser } from "../src/shared/describe-browser.js";
-import { crashes, problems, startRunner, stopRunner } from "./fake-runner.js";
+import {
+  crashes,
+  events,
+  problems,
+  startRunner,
+  stopRunner,
+} from "./fake-runner.js";
 import {
   Visitor,
   admin,
@@ -22,8 +37,17 @@ await describe("log of the admin", () => {
   const player: Visitor = new Visitor();
   let runnerUrl = "";
 
-  const list = (query = ""): Promise<AuditResponse> =>
-    admin.json("GET", `/audit?${query}`);
+  const search = (query: AuditQuery, path = "/audit"): Promise<AuditResponse> =>
+    admin.json(
+      "GET",
+      `${path}?query=${encodeURIComponent(JSON.stringify(query))}`,
+    );
+  const list = (kind?: AuditKind, text = ""): Promise<AuditResponse> =>
+    search({
+      all: [...(kind ? [{ actions: [...AUDIT_KINDS[kind]] }] : []), { text }],
+    });
+  const findText = (text: string): Promise<AuditResponse> =>
+    list(undefined, text);
   /** The latest ones, the newest last, without what changes each time. */
   const latest = async (count: number): Promise<string[]> =>
     (await list()).entries
@@ -126,12 +150,101 @@ await describe("log of the admin", () => {
     ]);
   });
 
+  void test("leads to what is still there", async () => {
+    const find = async (
+      action: string,
+      target: string,
+    ): Promise<AuditEntry> => {
+      const { entries } = await findText(target);
+      const entry = entries.find((one): boolean => one.action === action);
+      assert.ok(entry, `${action} ${target}`);
+      return entry;
+    };
+    const open = ({ id }: AuditEntry): Promise<AuditSubject> =>
+      admin.json("GET", `/audit/${String(id)}/subject`);
+    const statusOf = async ({ id }: AuditEntry): Promise<number> =>
+      (await admin.send("GET", `/audit/${String(id)}/subject`)).status;
+
+    // Renamed, and then deleted.
+    for (const [action, name] of [
+      ["room.import", "First"],
+      ["room.stop", "Second"],
+      ["room.delete", "Second"],
+    ] as const) {
+      const entry: AuditEntry = await find(action, name);
+      assert.equal(entry.subject, "deleted");
+      assert.equal(await statusOf(entry), 404);
+    }
+    const created: AuditEntry = await find("room.create", "Third");
+    assert.equal(created.subject, "there");
+    const room: AuditSubject = await open(created);
+    assert.ok(room.type === "room" && room.room.name === "Third");
+
+    const { id } = await admin.room();
+    const path = `/rooms/${id}/entries`;
+    await send(player, "POST", path, { yaml: "Carol" });
+    const settings: AuditEntry = await find("player.add", "Carol");
+    assert.equal(settings.subject, "there");
+    assert.deepEqual(await open(settings), {
+      type: "settings",
+      name: "Carol",
+      game: "VVVVVV",
+      yaml: "Carol",
+      roomName: "Third",
+    });
+    const entryId = (await player.room()).lobby?.entries[0]?.id ?? 0;
+    await send(player, "DELETE", `${path}/${String(entryId)}`);
+    assert.equal((await find("player.add", "Carol")).subject, "deleted");
+
+    const refused: AuditEntry = await find("apworld.refuse", "logged");
+    assert.equal(refused.subject, "there");
+    const file: AuditSubject = await open(refused);
+    assert.ok(file.type === "apworld" && file.apworld.state === "refused");
+    assert.equal((await find("apworld.approve", "logged")).subject, "deleted");
+
+    const rom: AuditEntry = await find("rom.remove", "zelda.rom");
+    assert.equal(rom.subject, null);
+    assert.equal(await statusOf(rom), 404);
+    const secret = `/audit/${String(created.id)}/subject`;
+    assert.equal((await player.send("GET", secret)).status, 401);
+  });
+
+  void test("filters can be combined", async () => {
+    const count = async (query: AuditQuery): Promise<number> =>
+      (await search(query)).total;
+    const all = await count({ all: [] });
+    assert.ok(all > 0);
+    assert.equal(await count({ who: "Any" }), all);
+    assert.equal(await count({ some: [] }), 0);
+    const byAdmin = await count({ who: "admin" });
+    assert.ok(byAdmin > 0 && byAdmin < all);
+    // Also of those without a detail.
+    for (const query of [{ who: "admin" }, { detail: "a" }, { text: "a" }]) {
+      const rest = await count({ not: query });
+      assert.equal((await count(query)) + rest, all, JSON.stringify(query));
+    }
+    assert.equal(
+      await count({ some: [{ who: "admin" }, { not: { who: "admin" } }] }),
+      all,
+    );
+    for (const wrong of [
+      '{"who":1}',
+      '{"actions":["x"]}',
+      '{"all":[],"x":1}',
+      "[]",
+      `{"text":"${"a".repeat(8000)}"}`,
+    ]) {
+      const path = `/audit?query=${encodeURIComponent(wrong)}`;
+      assert.equal((await admin.send("GET", path)).status, 400, wrong);
+    }
+  });
+
   void test("can be searched and filtered", async () => {
-    const { entries, total } = await list("kind=games&search=LOGGED");
+    const { entries, total } = await list("games", "LOGGED");
     assert.equal(total, 5);
     assert.ok(entries.every(({ action }) => action.startsWith("apworld.")));
-    assert.equal((await list("search=%25")).total, 0);
-    assert.equal((await admin.send("GET", "/audit?kind=x")).status, 400);
+    assert.equal((await findText("%")).total, 0);
+    assert.equal((await admin.send("GET", "/audit?query=x")).status, 400);
   });
 
   void test("forgets what is older than half a year", async () => {
@@ -139,7 +252,7 @@ await describe("log of the admin", () => {
       `update audit set "createdAt" = now() - interval '181 days' where target = 'zelda.rom'`,
     );
     await send(admin, "DELETE", "/roms/other.rom");
-    assert.equal((await list("search=zelda.rom")).total, 0);
+    assert.equal((await findText("zelda.rom")).total, 0);
     assert.ok((await list()).total > 0);
   });
 
@@ -149,7 +262,7 @@ await describe("log of the admin", () => {
       await stranger.signIn("wrong-password");
     }
     await stranger.signIn();
-    const { entries } = await list("kind=security&search=198.51.100.7");
+    const { entries } = await list("security", "198.51.100.7");
     assert.deepEqual(
       entries.map(({ actor, action, count }) => [actor, action, count]),
       [
@@ -164,7 +277,7 @@ await describe("log of the admin", () => {
       { password: "wrong-password" },
     );
     assert.equal(wrong.status, 400);
-    const { entries: later } = await list("search=while signed in");
+    const { entries: later } = await findText("while signed in");
     assert.equal(later[0]?.action, "sign-in.failed");
   });
 
@@ -190,8 +303,8 @@ await describe("log of the admin", () => {
     await watch.look();
     crashes.clear();
     await database.destroy();
-    const { entries } = await list("kind=problems");
-    assert.equal((await list("search=out of memory")).total, 2);
+    const { entries } = await search({ actions: [...AUDIT_PROBLEMS] });
+    assert.equal((await findText("out of memory")).total, 2);
     assert.deepEqual(
       entries
         .filter(({ actor }) => actor === "website")
@@ -211,7 +324,7 @@ await describe("log of the admin", () => {
     assert.equal(response.status, 500);
     assert.ok(!(await response.text()).includes("range"));
     await new Promise<void>((done): void => void setTimeout(done, 200));
-    const { entries } = await list("kind=website&search=out of range");
+    const { entries } = await list("website", "out of range");
     assert.equal(entries[0]?.action, "website.error");
   });
 
@@ -238,5 +351,69 @@ await describe("log of the admin", () => {
     );
     assert.equal(hidePasswords("!admin login x"), "!admin login (hidden)");
     assert.equal(hidePasswords("/hint Bob Sword"), "/hint Bob Sword");
+  });
+
+  void test("each room has its own log, which goes with it", async () => {
+    const lobby = { name: "Own log", gamesPerPlayer: 5, previous: "keep" };
+    await send(admin, "POST", "/rooms/lobby", lobby);
+    const { id }: RoomDetails = await player.room();
+    await send(player, "POST", `/rooms/${id}/entries`, { yaml: "Zoe" });
+    const entry = (await player.room()).lobby?.entries[0]?.id ?? 0;
+    await send(player, "DELETE", `/rooms/${id}/entries/${String(entry)}`);
+
+    const path = `/audit/rooms/${id}`;
+    const actions = async (query: AuditQuery): Promise<string[]> =>
+      (await search(query, path)).entries.map(
+        ({ action, target }) => `${action}|${target}`,
+      );
+    const settings = ["player.remove|Zoe", "player.add|Zoe"];
+    assert.deepEqual(await actions({ who: "any" }), [
+      ...settings,
+      "room.create|Own log",
+    ]);
+    assert.deepEqual(
+      await actions({ actions: [...AUDIT_KINDS.players] }),
+      settings,
+    );
+    assert.equal((await player.send("GET", path)).status, 401);
+
+    // Nothing of it stays, but the log of the website still has the names.
+    await send(admin, "DELETE", `/rooms/${id}`);
+    assert.deepEqual(await actions({ who: "any" }), []);
+    assert.equal((await findText("Own log")).total, 2);
+  });
+
+  void test("commands of players are only in the log of the room", async () => {
+    await send(admin, "POST", "/rooms?name=Commands&previous=keep");
+    const { id }: RoomDetails = await player.room();
+    const say = (text: string): number =>
+      events.push(JSON.stringify({ type: "command", player: "Al", text }));
+    const read = (): Promise<AuditResponse> =>
+      search({ who: "al" }, `/audit/rooms/${id}`);
+    say("!hint Sword");
+    events.push("not JSON", JSON.stringify({ type: "end" }));
+    // Without waiting for the next look, as the output is gone after stopping.
+    await send(admin, "POST", `/rooms/${id}/state`, { action: "stop" });
+    await send(admin, "POST", `/rooms/${id}/state`, { action: "stop" });
+    const { entries } = await read();
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0]?.target, "Al");
+    assert.equal(entries[0].detail, "!hint Sword");
+    assert.equal(entries[0].actor, "player");
+
+    // By itself.
+    say("!missing");
+    for (let tries = 0; tries < 80 && (await read()).total < 2; tries += 1) {
+      await new Promise<void>((done): void => void setTimeout(done, 100));
+    }
+    assert.equal((await read()).total, 2);
+    assert.equal((await list("commands")).total, 0);
+    assert.equal((await findText("!hint")).total, 0);
+
+    await send(admin, "DELETE", `/rooms/${id}`);
+    const left = await onDatabase(
+      "select id from audit where action = 'player.command'",
+    );
+    assert.deepEqual(left, []);
   });
 });

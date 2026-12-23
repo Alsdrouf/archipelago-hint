@@ -65,6 +65,7 @@ export function RoomLobby({
   const own: LobbyEntry[] = lobby.entries.filter(
     ({ isOwn }: LobbyEntry): boolean => isOwn,
   );
+  const canAdd: boolean = isAdmin || own.length < lobby.gamesPerPlayer;
   const isEmpty: boolean = lobby.entries.length === 0;
   const notReady: LobbyEntry[] = lobby.entries.filter(
     ({ isReady }: LobbyEntry): boolean => !isReady,
@@ -104,7 +105,7 @@ export function RoomLobby({
           <Title order={2} size="h4">
             Players
           </Title>
-          {!isGenerating && own.length < lobby.gamesPerPlayer && (
+          {!isGenerating && canAdd && (
             <Button size="compact-sm" onClick={(): void => setEditing("new")}>
               Add {own.length === 0 ? "your game" : "another game"}
             </Button>
@@ -113,6 +114,7 @@ export function RoomLobby({
         {lobby.gamesPerPlayer > 1 && (
           <Text size="sm" c="dimmed">
             Everyone can play up to {lobby.gamesPerPlayer} games.
+            {isAdmin && " You can add as many as you want."}
           </Text>
         )}
         {lobby.entries.length === 0 ? (
@@ -299,7 +301,8 @@ export function RoomLobby({
         <EntryModal
           roomId={room.id}
           entry={editing === "new" ? null : editing}
-          playerName={own[0]?.name ?? ""}
+          // The next ones of the admin are often for others.
+          playerName={isAdmin ? "" : (own[0]?.name ?? "")}
           onClose={(): void => setEditing(null)}
           onDone={onChange}
         />

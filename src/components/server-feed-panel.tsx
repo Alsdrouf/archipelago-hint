@@ -12,6 +12,7 @@ import {
   Title,
 } from "@mantine/core";
 import type { Client } from "archipelago.js";
+import dynamic from "next/dynamic";
 import {
   useLayoutEffect,
   useRef,
@@ -20,15 +21,23 @@ import {
   type ReactElement,
 } from "react";
 
-import { ColoredPart } from "@/components/colored-part";
+import { FeedLine } from "@/components/feed-line";
 import { MessageInput } from "@/components/message-input";
+import { NoLoader } from "@/components/part-loader";
 import { useAddressState } from "@/lib/address";
+import { useRoomId } from "@/lib/room-activity";
 import type {
   FeedCategory,
   FeedMessage,
-  FeedPart,
+  FeedTarget,
   ServerFeed,
 } from "@/lib/server-feed";
+
+const FeedDetails = dynamic(
+  () =>
+    import("@/components/feed-details").then(({ FeedDetails }) => FeedDetails),
+  { loading: NoLoader },
+);
 
 type FeedFilter = "all" | Exclude<FeedCategory, "other">;
 
@@ -41,11 +50,6 @@ const FILTERS: { value: FeedFilter; label: string }[] = [
 
 /** How close to the end still counts as following the feed. */
 const FOLLOW_DISTANCE_PX: number = 24;
-
-const timeFormat: Intl.DateTimeFormat = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 type ServerFeedPanelProps = {
   client: Client;
@@ -67,6 +71,9 @@ export function ServerFeedPanel({
     FILTERS.map(({ value }: { value: FeedFilter }): FeedFilter => value),
   );
   const [following, setFollowing] = useState<boolean>(true);
+  /** What was clicked. */
+  const [opened, setOpened] = useState<FeedTarget | null>(null);
+  const roomId: string | null = useRoomId(client);
   const viewport = useRef<HTMLDivElement>(null);
 
   const visible: readonly FeedMessage[] =
@@ -132,37 +139,13 @@ export function ServerFeedPanel({
             ) : (
               <Stack gap={6} role="log">
                 {visible.map((message: FeedMessage): ReactElement => (
-                  <Group
+                  <FeedLine
                     key={message.id}
-                    gap="sm"
-                    wrap="nowrap"
-                    align="baseline"
-                  >
-                    <Text
-                      component="time"
-                      dateTime={message.receivedAt.toISOString()}
-                      size="xs"
-                      c="dimmed"
-                      flex="none"
-                      style={{ fontVariantNumeric: "tabular-nums" }}
-                    >
-                      {timeFormat.format(message.receivedAt)}
-                    </Text>
-                    <Text
-                      size="sm"
-                      miw={0}
-                      style={{
-                        overflowWrap: "anywhere",
-                        whiteSpace: "pre-wrap",
-                      }}
-                    >
-                      {message.parts.map(
-                        (part: FeedPart, index: number): ReactElement => (
-                          <ColoredPart key={index} {...part} />
-                        ),
-                      )}
-                    </Text>
-                  </Group>
+                    message={message}
+                    roomId={roomId}
+                    client={client}
+                    onOpen={setOpened}
+                  />
                 ))}
               </Stack>
             )}
@@ -189,6 +172,13 @@ export function ServerFeedPanel({
           }}
         />
       </Stack>
+      {opened !== null && (
+        <FeedDetails
+          client={client}
+          target={opened}
+          onClose={(): void => setOpened(null)}
+        />
+      )}
     </Paper>
   );
 }

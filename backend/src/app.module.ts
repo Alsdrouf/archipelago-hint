@@ -19,6 +19,7 @@ import { HealthController } from "./health.controller.js";
 import { GatewayController } from "./rooms/gateway.controller.js";
 import { LobbyController } from "./rooms/lobby.controller.js";
 import { LobbyService } from "./rooms/lobby.service.js";
+import { RoomCommands } from "./rooms/room-commands.service.js";
 import { RoomsController } from "./rooms/rooms.controller.js";
 import { RoomsService } from "./rooms/rooms.service.js";
 import { RunnerClient } from "./rooms/runner-client.js";
@@ -55,6 +56,7 @@ export class AppModule {
         DiscordService,
         LobbyService,
         ProblemWatch,
+        RoomCommands,
         RoomsService,
         RunnerClient,
         SignInMethodsService,

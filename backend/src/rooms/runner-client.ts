@@ -10,6 +10,8 @@ import type {
   GameForm,
   LogResponse,
   ReachableResponse,
+  RoomProgressResponse,
+  SlotPasswordResponse,
   RoomSettings,
 } from "../contract.js";
 import type {
@@ -22,6 +24,7 @@ import type {
   Problem,
   RoomContainer,
   RoomTarget,
+  SlotPasswords,
 } from "../runner/protocol.js";
 import { internalHeaders } from "../shared/internal.guard.js";
 
@@ -155,6 +158,10 @@ export class RunnerClient {
     return this.ask("POST", `/roms?name=${encodeURIComponent(name)}`, { file });
   }
 
+  rom(id: string): Promise<Response> {
+    return this.send("GET", `/roms/${encodeURIComponent(id)}`);
+  }
+
   async removeRom(id: string): Promise<void> {
     await this.send("DELETE", `/roms/${encodeURIComponent(id)}`);
   }
@@ -184,10 +191,11 @@ export class RunnerClient {
   start(
     id: string,
     settings: RoomSettings,
+    slotPasswords: SlotPasswords,
     isWake: boolean,
   ): Promise<RoomTarget> {
     return this.ask("POST", `/rooms/${id}/start`, {
-      json: { settings, isWake },
+      json: { settings, slotPasswords, isWake },
     });
   }
 
@@ -211,6 +219,21 @@ export class RunnerClient {
 
   reachable(id: string): Promise<ReachableResponse> {
     return this.ask("GET", `/rooms/${id}/reachable`);
+  }
+
+  progress(id: string): Promise<RoomProgressResponse> {
+    return this.ask("GET", `/rooms/${id}/progress`);
+  }
+
+  /** Null removes it. */
+  setSlotPassword(
+    id: string,
+    slot: number,
+    hash: string | null,
+  ): Promise<SlotPasswordResponse> {
+    return this.ask("PUT", `/rooms/${id}/slots/${String(slot)}/password`, {
+      json: { hash },
+    });
   }
 
   async command(id: string, command: string): Promise<void> {

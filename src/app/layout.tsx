@@ -1,6 +1,8 @@
 import "@mantine/core/styles.css";
 import "./color-scheme-fade.css";
+import "./page-background.css";
 
+import { APP_NAME } from "@api/contract";
 import {
   ColorSchemeScript,
   mantineHtmlProps,
@@ -23,8 +25,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Archipelago Hint",
-  description: "Archipelago Hint web app",
+  // Pages only give their own part.
+  title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
+  description: "Follow, host and track Archipelago games",
 };
 
 export default function RootLayout({

@@ -91,10 +91,12 @@ export type HintLinks = Pick<LinkedHints, "linked" | "needs" | "ruleNeeds">;
 /**
  * The room's links together with every item the player received, hinted or not, as
  * those can be what unlocked something.
+ * @param extra Something else to include, such as what another player got.
  */
 export function linkReceived(
   client: Client,
   room: Pick<LinkedHints, "hints" | "linked" | "needs">,
+  extra?: RoomHint,
 ): HintLinks {
   const receiver: HintPlayer = toHintPlayer(client, client.players.self.slot);
   const byId: Map<HintId, RoomHint> = new Map<HintId, RoomHint>(
@@ -104,6 +106,7 @@ export function linkReceived(
       .filter((hint: RoomHint | null): hint is RoomHint => hint !== null)
       .map((hint: RoomHint): [HintId, RoomHint] => [hint.id, hint]),
   );
+  if (extra && !byId.has(extra.id)) byId.set(extra.id, extra);
   // Hints know more, such as the entrance.
   for (const hint of room.hints) byId.set(hint.id, hint);
   const hints: RoomHint[] = [...byId.values()];

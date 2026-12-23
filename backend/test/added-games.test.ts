@@ -151,7 +151,16 @@ await describe("added games", () => {
     assert.equal(await send(player, "POST", "/roms?name=x", "rom"), 401);
     assert.equal(await send(player, "DELETE", "/roms/zelda.rom"), 401);
     assert.equal(await send(admin, "GET", "/roms"), 200);
+    const file = "/roms/zelda.rom/file";
+    assert.equal(await send(admin, "GET", file), 404);
     assert.equal(await send(admin, "POST", "/roms?name=x", "rom"), 200);
+    assert.equal(await send(player, "GET", file), 401);
+    const response: Response = await admin.send("GET", file);
+    assert.equal(response.status, 200);
+    assert.match(
+      response.headers.get("content-disposition") ?? "",
+      /attachment.*zelda\.sfc/,
+    );
     assert.equal(await send(admin, "DELETE", "/roms/zelda.rom"), 204);
   });
 });

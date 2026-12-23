@@ -59,7 +59,19 @@ type RoomTable = {
   game: JSONColumnType<GameInfo>;
   settings: JSONColumnType<RoomSettings>;
   createdAt: Generated<Date>;
+  /** The first time. */
+  startedAt: Date | null;
+  /** False for games from before the first start was recorded. */
+  isStartKnown: Generated<boolean>;
   lastActiveAt: Generated<Date>;
+};
+
+/** A password that a player chose for their slot. */
+type SlotPasswordTable = {
+  roomId: string;
+  slot: number;
+  /** See slot-password.ts. */
+  hash: string;
 };
 
 /**
@@ -105,6 +117,10 @@ type AuditTable = {
   actor: AuditActor;
   action: AuditAction;
   target: string;
+  /** The id of the room, settings or game file. Null for others and older ones. */
+  subjectId: string | null;
+  /** The room that it happened in, while it exists. */
+  roomId: string | null;
   detail: string | null;
 };
 
@@ -120,6 +136,7 @@ export type Database = {
   passkey: PasskeyTable;
   room: RoomTable;
   roomPlayer: RoomPlayerTable;
+  slotPassword: SlotPasswordTable;
   roomEntry: RoomEntryTable;
   apworld: ApworldTable;
   audit: AuditTable;

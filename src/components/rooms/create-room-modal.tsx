@@ -17,6 +17,7 @@ import {
   NumberInput,
   SegmentedControl,
   Stack,
+  Switch,
   Text,
   TextInput,
 } from "@mantine/core";
@@ -27,6 +28,7 @@ import {
   type SubmitEvent,
 } from "react";
 
+import { SLOT_PASSWORDS_TEXT } from "@/components/rooms/room-settings";
 import { PreviousChoice } from "@/components/rooms/previous-choice";
 import { callApi, errorMessage } from "@/lib/api";
 
@@ -53,6 +55,7 @@ export function CreateRoomModal({
   const [previous, setPrevious] = useState<PreviousRoom | null>(
     current === null ? "keep" : null,
   );
+  const [slotPasswords, setSlotPasswords] = useState<boolean>(false);
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,10 +77,12 @@ export function CreateRoomModal({
       const lobby: NewLobby = {
         name: name.trim(),
         gamesPerPlayer: Number(gamesPerPlayer),
+        slotPasswords,
         previous,
       };
       const query: string = new URLSearchParams({
         name: lobby.name,
+        slotPasswords: String(slotPasswords),
         previous,
       }).toString();
       await (way === "upload" && file !== null
@@ -150,6 +155,15 @@ export function CreateRoomModal({
               onChange={setGamesPerPlayer}
             />
           )}
+          <Switch
+            label="Players can set their own password"
+            description={SLOT_PASSWORDS_TEXT}
+            checked={slotPasswords}
+            disabled={sending}
+            onChange={(event: ChangeEvent<HTMLInputElement>): void =>
+              setSlotPasswords(event.currentTarget.checked)
+            }
+          />
           {error !== null && <Alert color="red">{error}</Alert>}
           {current !== null && (
             <PreviousChoice

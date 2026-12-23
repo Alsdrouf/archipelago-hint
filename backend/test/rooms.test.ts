@@ -197,11 +197,10 @@ await describe("rooms", () => {
     assert.ok(!running.has(id));
     assert.deepEqual(await list(), ["[Second]", "First"]);
     assert.equal((await player.room()).name, "Second");
-    // Nobody can use one that is kept, not even with its old address.
-    for (const visitor of [player, admin]) {
-      const file = `/rooms/${id}/files/AP-1-P2-Bob.zip`;
-      assert.equal(await send(visitor, "GET", file), 404);
-    }
+    // Players can't use one that is kept, not even with its old address.
+    const file = `/rooms/${id}/files/AP-1-P2-Bob.zip`;
+    assert.equal(await send(player, "GET", file), 404);
+    assert.equal(await send(admin, "GET", file), 200);
     const start = { action: "start" };
     assert.equal(await send(admin, "POST", `/rooms/${id}/state`, start), 404);
     await asGateway("open");
@@ -244,6 +243,48 @@ await describe("rooms", () => {
     const { state, lobby: again }: RoomDetails = await player.room();
     assert.equal(state, "lobby");
     assert.equal(again?.entries[0]?.isOwn, true);
+  });
+
+  void test("the list has the players and the first start", async () => {
+    const find = async (roomId: string): Promise<RoomSummary> => {
+      const rooms: RoomSummary[] = await admin.json("GET", "/rooms");
+      const room = rooms.find((one): boolean => one.id === roomId);
+      assert.ok(room);
+      return room;
+    };
+    const { id: lobby }: RoomDetails = await player.room();
+    const { players, startedAt }: RoomSummary = await find(lobby);
+    assert.deepEqual(
+      players.map(({ slot, name }) => [slot, name]),
+      [[1, "A"]],
+    );
+    assert.equal(startedAt, null);
+
+    const roomId: string = await importRoom("Dates");
+    const isNew: RoomSummary = await find(roomId);
+    assert.equal(isNew.startedAt, null);
+    assert.deepEqual(
+      isNew.players,
+      GAME.players.map(({ slot, name, game }) => ({ slot, name, game })),
+    );
+    assert.equal((await asGateway("open")).status, 200);
+    const first: string | null = (await find(roomId)).startedAt;
+    assert.ok(first !== null && !Number.isNaN(Date.parse(first)));
+    // Only the first one counts, however it starts.
+    const restart = { action: "restart" };
+    assert.equal(
+      await send(admin, "POST", `/rooms/${roomId}/state`, restart),
+      204,
+    );
+    assert.equal((await find(roomId)).startedAt, first);
+
+    // As if it was made before starts were recorded.
+    await onDatabase(
+      `update room set "startedAt" = null, "isStartKnown" = false where id = $1`,
+      [roomId],
+    );
+    assert.equal((await asGateway("open")).status, 200);
+    assert.equal((await find(roomId)).startedAt, "unknown");
   });
 
   void test("only one is current, also when two start at once", async () => {

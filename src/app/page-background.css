@@ -1,0 +1,37 @@
+/* Lines like those of a sea map on the page, behind the solid boxes of the app. */
+:root {
+  --page-lines: rgb(40 80 130 / 26%);
+}
+
+/* Lines hardly show on plain white. The boxes stay white, so they stand out more. */
+:root[data-mantine-color-scheme="light"] body {
+  background-color: var(--mantine-color-gray-1);
+}
+
+:root[data-mantine-color-scheme="dark"] {
+  --page-lines: rgb(255 255 255 / 12%);
+}
+
+/*
+ * Behind everything, and it stays in place while the page scrolls. The picture repeats
+ * without a seam and only says where the lines are, so that their color can change.
+ * They get weaker further down.
+ */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--page-lines);
+  mask-image:
+    url("./page-lines.svg"),
+    radial-gradient(120% 100% at 50% 0, black 30%, rgb(0 0 0 / 35%) 100%);
+  mask-composite: intersect;
+}
+
+@media print {
+  body::before {
+    display: none;
+  }
+}

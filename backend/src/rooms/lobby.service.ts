@@ -148,41 +148,57 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     if ((await this.rooms.find(id)).stage !== "lobby") {
       throw new ConflictException("The game is already being made.");
     }
-    const added: CheckedEntry[] = await this.check(viewer, playerId, id, yaml);
-    await this.database.transaction().execute(async (transaction) => {
-      const { gamesPerPlayer }: Room = await this.lockLobby(transaction, id);
-      const entries = await transaction
-        .selectFrom("roomEntry")
-        .select(["name", "playerId"])
-        .where("roomId", "=", id)
-        .execute();
-      const own: number = entries.filter(
-        (entry): boolean => entry.playerId === playerId,
-      ).length;
-      if (own + added.length > gamesPerPlayer) {
-        throw new ConflictException(
-          gamesPerPlayer === 1
-            ? "Everyone can add one game here."
-            : `Everyone can add up to ${String(gamesPerPlayer)} games here.`,
+    const checked: CheckedEntry[] = await this.check(
+      viewer,
+      playerId,
+      id,
+      yaml,
+    );
+    const added = await this.database
+      .transaction()
+      .execute(async (transaction) => {
+        const { gamesPerPlayer }: Room = await this.lockLobby(transaction, id);
+        const entries = await transaction
+          .selectFrom("roomEntry")
+          .select(["name", "playerId"])
+          .where("roomId", "=", id)
+          .execute();
+        const own: number = entries.filter(
+          (entry): boolean => entry.playerId === playerId,
+        ).length;
+        // The admin can also add the games of others.
+        if (!viewer.isAdmin && own + checked.length > gamesPerPlayer) {
+          throw new ConflictException(
+            gamesPerPlayer === 1
+              ? "Everyone can add one game here."
+              : `Everyone can add up to ${String(gamesPerPlayer)} games here.`,
+          );
+        }
+        if (entries.length + checked.length > MAX_ENTRIES) {
+          throw new ConflictException("This room is full.");
+        }
+        this.requireUniqueNames(
+          [...entries, ...checked].map(({ name }) => name),
         );
-      }
-      if (entries.length + added.length > MAX_ENTRIES) {
-        throw new ConflictException("This room is full.");
-      }
-      this.requireUniqueNames([...entries, ...added].map(({ name }) => name));
-      await transaction
-        .insertInto("roomEntry")
-        .values(
-          added.map((entry: CheckedEntry) => ({
-            ...entry,
-            roomId: id,
-            playerId,
-          })),
-        )
-        .execute();
-    });
-    for (const { name, game } of added) {
-      await this.audit.record(actorOf(viewer), "player.add", name, game);
+        return transaction
+          .insertInto("roomEntry")
+          .values(
+            checked.map((entry: CheckedEntry) => ({
+              ...entry,
+              roomId: id,
+              playerId,
+            })),
+          )
+          .returning(["id", "name", "game"])
+          .execute();
+      });
+    for (const { id: entryId, name, game } of added) {
+      await this.audit.record(
+        actorOf(viewer),
+        "player.add",
+        { id: String(entryId), name, roomId: id },
+        game,
+      );
     }
   }
 
@@ -220,7 +236,7 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     await this.audit.record(
       actorOf(viewer),
       "player.change",
-      entry.name,
+      { id: String(entryId), name: entry.name, roomId: id },
       entry.name === oldName ? entry.game : `Was ${oldName}`,
     );
   }
@@ -245,7 +261,32 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     return entry;
   }
 
+  /** Of any room, for the admin. */
+  async describe(
+    entryId: number,
+    roomId?: string,
+  ): Promise<{ name: string; game: string; yaml: string; roomName: string }> {
+    const entry = await this.database
+      .selectFrom("roomEntry")
+      .innerJoin("room", "room.id", "roomEntry.roomId")
+      .select([
+        "roomEntry.name",
+        "roomEntry.game",
+        "roomEntry.yaml",
+        "room.name as roomName",
+      ])
+      .where("roomEntry.id", "=", entryId)
+      .$if(roomId !== undefined, (query) =>
+        query.where("room.id", "=", roomId ?? ""),
+      )
+      .executeTakeFirst();
+    if (!entry) throw new NotFoundException("These settings no longer exist.");
+    return entry;
+  }
+
   async read(viewer: Viewer, id: string, entryId: number): Promise<string> {
+    // Also those of a room that was kept.
+    if (viewer.isAdmin) return (await this.describe(entryId, id)).yaml;
     return (await this.findOwnEntry(viewer, id, entryId)).yaml;
   }
 
@@ -258,7 +299,12 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
         .where("id", "=", entryId)
         .execute();
     });
-    await this.audit.record(actorOf(viewer), "player.remove", name, game);
+    await this.audit.record(
+      actorOf(viewer),
+      "player.remove",
+      { id: String(entryId), name, roomId: id },
+      game,
+    );
   }
 
   async setReady(
@@ -338,7 +384,7 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     await this.audit.record(
       "admin",
       "room.generate",
-      room.name,
+      { id, name: room.name },
       early.length > 0 ? `Without waiting for ${early.join(", ")}` : undefined,
     );
   }
@@ -348,7 +394,7 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     // First, so that nothing that still ends can open the room.
     await this.reopen(id, "The admin stopped it.", null);
     await this.runner.forgetGeneration(id);
-    await this.audit.record("admin", "room.cancel", name);
+    await this.audit.record("admin", "room.cancel", { id, name });
   }
 
   private async reopen(
@@ -409,7 +455,7 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     await this.audit.record(
       "website",
       "room.generate-failed",
-      room.name,
+      { id, name: room.name },
       problem,
     );
   }

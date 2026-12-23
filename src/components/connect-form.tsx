@@ -109,7 +109,7 @@ export function ConnectForm(): ReactElement {
             {...form.getInputProps("password")}
             id="password"
             label="Password"
-            description="Leave empty if the room has no password."
+            description="The room's password, or your own if you set one. Leave empty if there is none."
             disabled={connecting}
             autoComplete="off"
           />
@@ -125,7 +125,13 @@ export function ConnectForm(): ReactElement {
               {error.message}
             </Alert>
           )}
-          <Button type="submit" loading={connecting}>
+          <Button
+            // A new one each time. This page is hidden while the room is open, and
+            // the fading spinner of a button that was hidden can stay forever.
+            key={String(connecting)}
+            type="submit"
+            loading={connecting}
+          >
             Connect
           </Button>
         </Stack>
