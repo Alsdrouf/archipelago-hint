@@ -2,6 +2,7 @@
 
 import {
   GAMES_PER_PLAYER_MAX,
+  HINT_MINUTES_MAX,
   ROOM_NAME_MAX,
   ROOM_PASSWORD_MAX,
   type ReleaseMode,
@@ -77,6 +78,8 @@ export function RoomSettingsForm({
       name: (value: string): string | null =>
         value.trim() === "" ? "Enter a name." : null,
       hintCost: checkNumber(0, 100),
+      freeHintMinutes: checkNumber(0, HINT_MINUTES_MAX),
+      stuckHintMinutes: checkNumber(0, HINT_MINUTES_MAX),
       gamesPerPlayer: checkNumber(1, GAMES_PER_PLAYER_MAX),
     },
   });
@@ -140,6 +143,26 @@ export function RoomSettingsForm({
           suffix="%"
           min={0}
           max={100}
+          allowDecimal={false}
+        />
+        <NumberInput
+          {...form.getInputProps("freeHintMinutes")}
+          label="Free hint every"
+          description="Minutes that a player really plays. They choose what to use it for. 0 for never."
+          suffix=" min"
+          min={0}
+          max={HINT_MINUTES_MAX}
+          step={15}
+          allowDecimal={false}
+        />
+        <NumberInput
+          {...form.getInputProps("stuckHintMinutes")}
+          label="Hint when stuck for"
+          description="Minutes of play without a check. The player is told where an item is that they need early. 0 for never."
+          suffix=" min"
+          min={0}
+          max={HINT_MINUTES_MAX}
+          step={15}
           allowDecimal={false}
         />
         <Select

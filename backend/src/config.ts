@@ -21,6 +21,8 @@ export type Config = {
     secret: string;
     runnerUrl: string;
     gatewayHost: string;
+    /** Where the gateway listens. A reverse proxy can have another port for games. */
+    gatewayPort: number;
     /** Rooms without anyone connected go to sleep after this. 0 is never. */
     sleepAfterMinutes: number;
   };
@@ -37,6 +39,7 @@ const schema = z.object({
   GATEWAY_HOST: z.string().min(1),
   ROOM_DOMAIN: optional(z.string().regex(/^[\w.-]+$/)),
   ROOM_PORT: port,
+  ROOM_PUBLIC_PORT: optional(port),
   ROOM_SLEEP_MINUTES: z.coerce.number().int().min(0).default(120),
 });
 
@@ -60,11 +63,12 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     rooms: {
       address: {
         domain: values.ROOM_DOMAIN ?? site.hostname,
-        port: values.ROOM_PORT,
+        port: values.ROOM_PUBLIC_PORT ?? values.ROOM_PORT,
       },
       secret: values.INTERNAL_SECRET,
       runnerUrl: values.RUNNER_URL,
       gatewayHost: values.GATEWAY_HOST,
+      gatewayPort: values.ROOM_PORT,
       sleepAfterMinutes: values.ROOM_SLEEP_MINUTES,
     },
   };

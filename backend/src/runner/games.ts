@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import type { Readable } from "node:stream";
 
 import {
@@ -19,6 +20,10 @@ import type { Library } from "./library.js";
 import { Queue } from "./queue.js";
 import type { Mount, RoomContainers } from "./room-containers.js";
 import { FileTooLargeError, type RoomFiles } from "./room-files.js";
+
+/** The settings and the seed of a game that was made here. */
+export const RULES_FOLDER = "rules";
+export const SEED_FILE = "seed";
 
 const CHECK_TIMEOUT_MS = 60_000;
 const GENERATE_TIMEOUT_MS: number = 20 * 60_000;
@@ -127,12 +132,14 @@ export class Games {
       .run(async (): Promise<void> => {
         if (job.isCancelled) return;
         job.status = { state: "running" };
-        await this.files.makeFolder(id, "players", false);
+        // Kept, to make the same game again. See reachable.ts.
+        await this.files.makeFolder(id, RULES_FOLDER, false);
+        await this.files.makeFolder(id, `${RULES_FOLDER}/players`, false);
         await this.files.makeFolder(id, "output", true);
         for (const [index, yaml] of players.entries()) {
           // Archipelago sorts them by name.
           const name = `${String(index + 1).padStart(4, "0")}.yaml`;
-          await this.files.writeText(id, "players", name, yaml);
+          await this.files.writeText(id, `${RULES_FOLDER}/players`, name, yaml);
         }
         // Stopping it before the container exists wouldn't do anything.
         if (this.isCancelled(job)) return;
@@ -142,11 +149,16 @@ export class Games {
             this.containers.runOnce({
               name: `${id}-generate`,
               image: this.config.generatorImage,
-              command: ["python", "generator.py", "generate"],
+              command: [
+                "python",
+                "generator.py",
+                "generate",
+                String(randomInt(2 ** 47)),
+              ],
               mounts: [
                 {
                   target: "/players",
-                  subpath: `${id}/players`,
+                  subpath: `${id}/${RULES_FOLDER}/players`,
                   readOnly: true,
                 },
                 { target: "/output", subpath: `${id}/output`, readOnly: false },
@@ -158,17 +170,22 @@ export class Games {
         );
         if (this.isCancelled(job)) return;
         log = output.trim().split("\n").slice(0, -1).join("\n").slice(-LOG_MAX);
-        const { file } = readAnswer(
+        const { file, seed } = readAnswer(
           output,
-          z.object({ file: z.string().regex(/^[\w.-]+\.zip$/) }),
+          z.object({
+            file: z.string().regex(/^[\w.-]+\.zip$/),
+            seed: z.string().regex(/^\d+$/),
+          }),
           "Archipelago was stopped, as this game needs too much memory or time.",
         );
         const made = await this.files.openFile(id, "output", file);
         if (!made) throw new Error(`${file} is missing.`);
         const game: GameInfo = await this.add(id, address, made.stream);
+        await this.files.writeText(id, RULES_FOLDER, SEED_FILE, seed);
         job.status = { state: "done", game };
       })
-      .catch((error: unknown): void => {
+      .catch(async (error: unknown): Promise<void> => {
+        await this.files.remove(id, RULES_FOLDER);
         const isKnown: boolean =
           error instanceof UnprocessableEntityException ||
           error instanceof PayloadTooLargeException;
@@ -185,7 +202,6 @@ export class Games {
         };
       })
       .finally(async (): Promise<void> => {
-        await this.files.remove(id, "players");
         await this.files.remove(id, "output");
       });
   }

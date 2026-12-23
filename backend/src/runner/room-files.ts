@@ -13,9 +13,13 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { Transform, type Readable, type TransformCallback } from "node:stream";
-import { promisify } from "node:util";
-import { inflate } from "node:zlib";
+import {
+  Readable,
+  Transform,
+  Writable,
+  type TransformCallback,
+} from "node:stream";
+import { createInflate } from "node:zlib";
 
 import {
   BACKUP_REASONS,
@@ -34,9 +38,35 @@ const KEPT_BACKUPS: Record<BackupReason, number> = {
 
 export class FileTooLargeError extends Error {}
 
-/** Rooms can write to some folders, so links in them are never followed. */
-const openPlain = (path: string): Promise<FileHandle> =>
-  open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+/** Far more than any progress. It has to fit in the memory. */
+const FILE_BYTES_MAX: number = 4 * GAME_BYTES_MAX;
+
+/**
+ * Rooms can write to some folders, so links in them are never followed, and what isn't
+ * a file is refused instead of waiting for it.
+ */
+async function openPlain(path: string): Promise<FileHandle> {
+  const file: FileHandle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  const about = await file.stat();
+  if (about.isFile() && about.size <= FILE_BYTES_MAX) return file;
+  await file.close();
+  throw new Error(`${path} isn't a file, or is too large.`);
+}
+
+/**
+ * Throws when it is damaged. Never holds all of what is in it, as players can store
+ * text there that takes little space until then.
+ */
+async function checkCompressed(data: Buffer): Promise<void> {
+  await pipeline(
+    Readable.from([data]),
+    createInflate(),
+    new Writable({ write: (_, __, done): void => done() }),
+  );
+}
 
 function isMissing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -199,7 +229,7 @@ export class RoomFiles {
     );
     if (data === null) return false;
     // A damaged save must not push out the good ones.
-    await promisify(inflate)(data);
+    await checkCompressed(data);
     await this.write(
       this.path(roomId, "backups", `${String(Date.now())}-${reason}.apsave`),
       data,
@@ -211,16 +241,28 @@ export class RoomFiles {
     return true;
   }
 
+  /** A small text file. Null when there is none. */
+  async readText(roomId: string, ...parts: string[]): Promise<string | null> {
+    return (
+      (await readIfThere(this.path(roomId, ...parts)))?.toString("utf8") ?? null
+    );
+  }
+
+  /** When the progress was last written. 0 when nobody has played yet. */
+  async savedAt(roomId: string): Promise<number> {
+    try {
+      return (await stat(this.path(roomId, "save", SAVE))).mtimeMs;
+    } catch (error: unknown) {
+      if (isMissing(error)) return 0;
+      throw error;
+    }
+  }
+
   /** When there is progress that the newest backup doesn't have yet. */
   async hasNewProgress(roomId: string): Promise<boolean> {
     const [newest]: Backup[] = await this.listBackups(roomId);
-    try {
-      const { mtimeMs } = await stat(this.path(roomId, "save", SAVE));
-      return !newest || mtimeMs > Date.parse(newest.createdAt);
-    } catch (error: unknown) {
-      if (isMissing(error)) return false;
-      throw error;
-    }
+    const savedAt: number = await this.savedAt(roomId);
+    return savedAt > 0 && (!newest || savedAt > Date.parse(newest.createdAt));
   }
 
   /** The room must not be running. False when there is no such backup. */

@@ -61,6 +61,7 @@ services:
       GATEWAY_HOST: gateway
       ROOM_DOMAIN: ${ROOM_DOMAIN:-}
       ROOM_PORT: ${ROOM_PORT:-28000}
+      ROOM_PUBLIC_PORT: ${ROOM_PUBLIC_PORT:-}
       ROOM_SLEEP_MINUTES: ${ROOM_SLEEP_MINUTES:-120}
     # Not published: only the website can reach it.
     networks:
@@ -130,6 +131,7 @@ services:
       API_URL: http://api:4000
       INTERNAL_SECRET: ${INTERNAL_SECRET:?Set it in .env}
       ROOM_PORT: ${ROOM_PORT:-28000}
+      ROOM_BEHIND_PROXY: ${ROOM_BEHIND_PROXY:-}
       ROOM_CERT: ${ROOM_CERT:-}
       ROOM_CERT_KEY: ${ROOM_CERT_KEY:-}
     ports:

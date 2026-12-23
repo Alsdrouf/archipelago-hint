@@ -5,8 +5,10 @@ import {
   Get,
   Header,
   HttpCode,
+  NotFoundException,
   Inject,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   Query,
@@ -20,6 +22,12 @@ import { AuditService } from "../audit/audit.service.js";
 import { hidePasswords } from "../audit/hide-passwords.js";
 import { Public } from "../auth/session.guard.js";
 import { CurrentViewer, type Viewer } from "../auth/viewer.js";
+import {
+  ITEM_NAME_MAX,
+  type PlayerAction,
+  type PlayerActionResponse,
+  type ReachableResponse,
+} from "../contract.js";
 import type {
   BackupsResponse,
   LogResponse,
@@ -30,9 +38,10 @@ import type {
 } from "../contract.js";
 import { fileName } from "../runner/protocol.js";
 import { parse } from "../shared/parse.js";
-import { commandBody, roomSettings } from "../shared/room-schemas.js";
+import { commandBody, oneLine, roomSettings } from "../shared/room-schemas.js";
 import { sendFile } from "../shared/send-file.js";
 import { gamesPerPlayer, previousRoom, roomName } from "./room-fields.js";
+import { getPlayerCommand } from "./player-command.js";
 import { RoomsService, type Room } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
 
@@ -44,6 +53,19 @@ const changeBody: z.ZodType<RoomChange> = z.strictObject({
 const stateBody: z.ZodType<RoomStateChange> = z.strictObject({
   action: z.enum(["start", "stop", "restart"]),
 });
+const playerActionBody: z.ZodType<PlayerAction> = z.discriminatedUnion(
+  "action",
+  [
+    z.strictObject({ action: z.enum(["release", "collect", "free-hint"]) }),
+    z.strictObject({
+      action: z.enum(["item", "hint"]),
+      item: z.string().trim().min(1).max(ITEM_NAME_MAX).regex(oneLine),
+    }),
+  ],
+);
+/** How long the server gets to answer a command. */
+const ANSWER_MS = 500;
+
 @Controller("rooms")
 export class RoomsController {
   constructor(
@@ -143,6 +165,37 @@ export class RoomsController {
       name,
       hidePasswords(command),
     );
+  }
+
+  /** The same as typing the command, but nobody has to know it. */
+  @Post(":id/players/:slot/action")
+  @HttpCode(200)
+  async act(
+    @Param("id") id: string,
+    @Param("slot", ParseIntPipe) slot: number,
+    @Body() body: unknown,
+  ): Promise<PlayerActionResponse> {
+    const { name, game }: Room = await this.rooms.findGame(id);
+    const player = game.players.find((one): boolean => one.slot === slot);
+    if (!player) throw new NotFoundException("This player doesn't exist.");
+    const command: string = getPlayerCommand(
+      player.name,
+      parse(playerActionBody, body),
+    );
+    const before: string = new Date().toISOString();
+    await this.runner.command(id, command);
+    await this.audit.record("admin", "room.command", name, command);
+    await new Promise<void>((done): void => void setTimeout(done, ANSWER_MS));
+    const { lines } = await this.runner.log(id, before);
+    return { answer: lines.map(({ text }): string => text) };
+  }
+
+  @Public()
+  @Get(":id/reachable")
+  @Header("Cache-Control", "no-store")
+  async reachable(@Param("id") id: string): Promise<ReachableResponse> {
+    await this.rooms.findGame(id);
+    return this.runner.reachable(id);
   }
 
   @Get(":id/backups")

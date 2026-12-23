@@ -8,7 +8,11 @@ import {
 } from "node:net";
 import { after, before, describe, test } from "node:test";
 
-import { Gateway, type Target } from "../src/gateway/gateway.js";
+import {
+  Gateway,
+  MAX_PER_PERSON,
+  type Target,
+} from "../src/gateway/gateway.js";
 
 const HANDSHAKE =
   "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
@@ -71,6 +75,7 @@ await describe("gateway", () => {
       return Promise.resolve(target);
     },
     secureContext: null,
+    isBehindProxy: true,
   });
 
   before(async (): Promise<void> => {
@@ -102,6 +107,31 @@ await describe("gateway", () => {
     const pieces: string[] = [HANDSHAKE.slice(0, 9), HANDSHAKE.slice(9)];
     const answer: string = await talk(port, [...pieces, "more"], "more");
     assert.equal(answer, `${HANDSHAKE}more`);
+  });
+
+  void test("one person can't take all connections", async () => {
+    target = { host: "127.0.0.1", port: (room.address() as AddressInfo).port };
+    // Only the last address counts, as the proxy adds it.
+    const from = (address: string): string =>
+      HANDSHAKE.replace("Host", `X-Forwarded-For: 1.1.1.1, ${address}\r\nHost`);
+    const sockets: Socket[] = [];
+    for (let i = 0; i < MAX_PER_PERSON; i += 1) {
+      const socket: Socket = connect(port, "127.0.0.1");
+      socket.on("error", (): void => undefined);
+      socket.write(from(`2001:db8::${i.toString(16)}`));
+      await new Promise<void>(
+        (done): void => void socket.once("data", () => done()),
+      );
+      sockets.push(socket);
+    }
+    assert.match(
+      await talk(port, [from("2001:db8::ffff")], ""),
+      /^HTTP\/1\.1 429/,
+    );
+    assert.match(await talk(port, [from("198.51.100.7")], "Host"), /^GET/);
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((done): void => void setTimeout(done, 100));
+    assert.match(await talk(port, [from("2001:db8::1")], "Host"), /^GET/);
   });
 
   void test("waits for a room that is still starting", async () => {

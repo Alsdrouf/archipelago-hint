@@ -374,10 +374,26 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
       if (status.state === "done") await this.finish(id, status.game);
       else if (status.state === "failed") {
         await this.reopen(id, status.problem, status.log);
+        await this.recordFailure(id, status.problem);
       } else continue;
       await this.runner.forgetGeneration(id);
       return;
     }
+  }
+
+  private async recordFailure(id: string, problem: string): Promise<void> {
+    const room = await this.database
+      .selectFrom("room")
+      .select("name")
+      .where("id", "=", id)
+      .executeTakeFirst();
+    if (!room) return;
+    await this.audit.record(
+      "website",
+      "room.generate-failed",
+      room.name,
+      problem,
+    );
   }
 
   private async askStatus(

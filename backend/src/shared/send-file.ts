@@ -3,6 +3,8 @@ import type { ReadableStream } from "node:stream/web";
 
 import type { Response as ExpressResponse } from "express";
 
+import { pipeTo } from "./pipe-to.js";
+
 /** Passes on a file from the runner. Always as a download, as anyone could have made it. */
 export function sendFile(
   file: Response,
@@ -14,9 +16,5 @@ export function sendFile(
   response.setHeader("Cache-Control", "private, no-store");
   const length: string | null = file.headers.get("content-length");
   if (length !== null) response.setHeader("Content-Length", length);
-  const body: Readable = Readable.fromWeb(
-    file.body as ReadableStream<Uint8Array>,
-  );
-  body.on("error", (): void => void response.destroy());
-  body.pipe(response);
+  pipeTo(response, Readable.fromWeb(file.body as ReadableStream<Uint8Array>));
 }

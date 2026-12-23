@@ -25,10 +25,12 @@ import * as z from "zod";
 import {
   YAML_MAX,
   type BackupsResponse,
+  type ReachableResponse,
   type LogResponse,
 } from "../contract.js";
 import { InternalGuard } from "../shared/internal.guard.js";
 import { parse } from "../shared/parse.js";
+import { pipeTo } from "../shared/pipe-to.js";
 import { commandBody, roomSettings } from "../shared/room-schemas.js";
 import { Games } from "./games.js";
 import {
@@ -41,6 +43,7 @@ import {
   type RoomTarget,
 } from "./protocol.js";
 import { QueueFullError } from "./queue.js";
+import { Reachable } from "./reachable.js";
 import { RoomContainers } from "./room-containers.js";
 import { RoomFiles } from "./room-files.js";
 
@@ -77,6 +80,7 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     @Inject(RoomFiles) private readonly files: RoomFiles,
     @Inject(RoomContainers) private readonly containers: RoomContainers,
     @Inject(Games) private readonly games: Games,
+    @Inject(Reachable) private readonly reachable: Reachable,
   ) {}
 
   onModuleInit(): void {
@@ -193,6 +197,7 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
   async remove(@Param("id") id: string): Promise<void> {
     parse(roomId, id);
     await this.games.forget(id);
+    await this.reachable.forget(id);
     await this.inTurn(id, async (): Promise<void> => {
       await this.containers.stop(id);
       await this.files.remove(id);
@@ -237,6 +242,25 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     return { lines: await this.containers.log(id, time ?? null) };
   }
 
+  /** What happened in the game, for Discord. */
+  @Get(":id/events")
+  async events(
+    @Param("id") id: string,
+    @Query("after") after: string,
+  ): Promise<LogResponse> {
+    return {
+      lines: await this.containers.events(
+        parse(roomId, id),
+        parse(z.iso.datetime(), after),
+      ),
+    };
+  }
+
+  @Get(":id/reachable")
+  findReachable(@Param("id") id: string): Promise<ReachableResponse> {
+    return this.reachable.find(parse(roomId, id));
+  }
+
   @Post(":id/command")
   @HttpCode(204)
   async command(@Param("id") id: string, @Body() body: unknown): Promise<void> {
@@ -261,8 +285,7 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     if (!found) throw new NotFoundException("This file no longer exists.");
     response.setHeader("Content-Type", "application/octet-stream");
     response.setHeader("Content-Length", found.size);
-    found.stream.on("error", (): void => void response.destroy());
-    found.stream.pipe(response);
+    pipeTo(response, found.stream);
   }
 
   @Get(":id/backups")

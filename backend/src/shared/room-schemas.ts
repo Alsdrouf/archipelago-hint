@@ -2,14 +2,17 @@ import * as z from "zod";
 
 import {
   COMMAND_MAX,
+  HINT_MINUTES_MAX,
   RELEASE_MODES,
   REMAINING_MODES,
   ROOM_PASSWORD_MAX,
   type RoomSettings,
 } from "../contract.js";
 
+const hintMinutes = z.number().int().min(0).max(HINT_MINUTES_MAX).default(0);
+
 /** Printable, so that text can't add lines to the server's console. */
-const oneLine = /^\P{C}*$/u;
+export const oneLine: RegExp = /^\P{C}*$/u;
 
 export const roomSettings: z.ZodType<RoomSettings> = z.strictObject({
   password: z
@@ -20,6 +23,8 @@ export const roomSettings: z.ZodType<RoomSettings> = z.strictObject({
   releaseMode: z.enum(RELEASE_MODES),
   collectMode: z.enum(RELEASE_MODES),
   remainingMode: z.enum(REMAINING_MODES),
+  freeHintMinutes: hintMinutes,
+  stuckHintMinutes: hintMinutes,
 });
 
 export const commandBody: z.ZodType<{ command: string }> = z.strictObject({

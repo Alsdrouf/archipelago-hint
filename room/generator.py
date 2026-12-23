@@ -1,8 +1,10 @@
 """Checks players' settings and generates games, with all of Archipelago.
 
     python generator.py check           reads /players/new.yaml
-    python generator.py generate        makes a game of /players in /output. It tries again
+    python generator.py generate SEED   makes a game of /players in /output. It tries again
                                         with other luck when that fails
+    python generator.py reach SEED      makes the same game again, and finds out what
+                                        everyone can reach now (see reach.py)
     python generator.py catalog CHANGED lists the games in /catalog, with those that
                                         were added. CHANGED is what to try again, or null
     python generator.py inspect         describes /upload/file, an .apworld that was
@@ -216,47 +218,63 @@ def check() -> dict:
     return {"entries": [check_document(document, games) for document in documents]}
 
 
-def make_game(players: str, output: str) -> None:
+def make_game(players: str, output: str, seed: int | None = None, *more: str):
     import Generate
     from Main import main as generate_multiworld
 
     arguments = Generate.mystery_argparse(
-        ["--player_files_path", players, "--outputpath", output]
+        ["--player_files_path", players, "--outputpath", output, *more]
     )
+    arguments.seed = seed
     use_roms()
-    generate_multiworld(*Generate.main(arguments))
+    return generate_multiworld(*Generate.main(arguments))
 
 
-def try_again(attempt: int) -> None:
+def try_again(seed: int, attempt: int) -> None:
     """Starts over as a new program, as games keep things from the last attempt."""
     for name in os.listdir(OUTPUT):
         path = os.path.join(OUTPUT, name)
         shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
     print(f"\nTrying again ({attempt} of {ATTEMPTS})\n", flush=True)
-    os.execv(sys.executable, [sys.executable, __file__, "generate", str(attempt)])
+    os.execv(sys.executable, [sys.executable, __file__, "generate", str(seed), str(attempt)])
 
 
-def generate() -> dict:
-    attempt = int(sys.argv[2]) if len(sys.argv) > 2 else 1
-    started = time.monotonic()
+def use_worlds_of_players() -> None:
     texts = []
     for name in os.listdir(PLAYERS):
         with open(os.path.join(PLAYERS, name), encoding="utf-8") as file:
             texts.append(file.read())
     use_worlds_for("\n".join(texts), read_catalog(CATALOG))
+
+
+def generate() -> dict:
+    seed = int(sys.argv[2])
+    attempt = int(sys.argv[3]) if len(sys.argv) > 3 else 1
+    started = time.monotonic()
+    use_worlds_of_players()
     Utils.init_logging("Generate", loglevel="info")
     try:
-        make_game(PLAYERS, OUTPUT)
+        make_game(PLAYERS, OUTPUT, seed)
     except Exception as error:
         logging.error("Generation failed", exc_info=error)
         logging.shutdown()
         if attempt < ATTEMPTS and time.monotonic() - started < ATTEMPT_SECONDS:
-            try_again(attempt + 1)
+            try_again(seed + 1, attempt + 1)
         raise Refused(causes(error)) from error
     games = [name for name in os.listdir(OUTPUT) if name.endswith(".zip")]
     if len(games) != 1:
         raise Refused("Archipelago didn't make a game.")
-    return {"file": games[0]}
+    return {"file": games[0], "seed": str(seed)}
+
+
+def reach() -> dict:
+    from reach import find_reachable
+
+    use_worlds_of_players()
+    Utils.init_logging("Generate", loglevel="warning")
+    with tempfile.TemporaryDirectory() as folder:
+        multiworld = make_game(PLAYERS, folder, int(sys.argv[2]), "--skip_output")
+    return {"reachable": find_reachable(multiworld, "/game/game.zip", "/save/game.apsave")}
 
 
 def try_game(template: str, result) -> None:
@@ -678,6 +696,7 @@ def identify() -> dict:
 ACTIONS = {
     "check": check,
     "generate": generate,
+    "reach": reach,
     "catalog": catalog,
     "inspect": inspect,
     "identify": identify,

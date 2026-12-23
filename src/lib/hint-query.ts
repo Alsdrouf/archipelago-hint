@@ -24,6 +24,10 @@ export type QuerySubject = {
   location: string;
   hint?: LinkedHint | undefined;
   received?: ReceivedItem;
+  /** Who the item was for, where that isn't always the same player. */
+  receiver?: HintPlayer;
+  /** Undefined when it isn't known. */
+  reachable?: boolean | undefined;
 };
 
 type Test = (subject: QuerySubject) => boolean;
@@ -300,6 +304,13 @@ const IS_HINTED: Field = booleanField(
   ({ hint }: QuerySubject): boolean => hint !== undefined,
 );
 
+const IS_REACHABLE: Field = booleanField(
+  "isReachable",
+  "Whether the game's rules allow it now",
+  { true: "Can be done now", false: "Done, or needs more items" },
+  ({ reachable }: QuerySubject): boolean => reachable === true,
+);
+
 const ITEM_FOR: Field = playerField(
   "itemFor",
   "Who receives the item",
@@ -418,6 +429,7 @@ export const HINT_LANGUAGE: QueryLanguage = {
 export const CHECK_LANGUAGE: QueryLanguage = {
   fields: [
     statusField("Left, blocked or done", CHECK_STATUSES),
+    IS_REACHABLE,
     IS_HINTED,
     IS_BLOCKING,
     ITEM_FOR,
@@ -440,6 +452,20 @@ export const ITEM_LANGUAGE: QueryLanguage = {
     location,
     received?.item,
     received?.sender?.name,
+  ],
+};
+
+const TO: Field = playerField(
+  "to",
+  "Who got it",
+  ({ receiver }: QuerySubject): HintPlayer | undefined => receiver,
+);
+
+export const HISTORY_LANGUAGE: QueryLanguage = {
+  fields: [TYPE, FROM, TO, ITEM, LOCATION],
+  texts: (subject: QuerySubject): (string | undefined)[] => [
+    ...ITEM_LANGUAGE.texts(subject),
+    subject.receiver?.name,
   ],
 };
 

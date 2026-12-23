@@ -4,13 +4,14 @@ import type { ReactElement } from "react";
 import type { CheckState } from "@/lib/check-store";
 import type { HintState } from "@/lib/hint-links";
 
-type State = HintState | CheckState;
+type State = HintState | CheckState | "reachable";
 
 export const STATES: Record<State, { label: string; color: string }> = {
   open: { label: "Open", color: "blue" },
   blocked: { label: "Blocked", color: "red" },
   found: { label: "Found", color: "gray" },
   left: { label: "Left", color: "blue" },
+  reachable: { label: "Reachable", color: "green" },
   done: { label: "Done", color: "gray" },
 };
 

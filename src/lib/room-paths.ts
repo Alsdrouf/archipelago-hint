@@ -1,7 +1,7 @@
 export const LOGIN_PATH: string = "/login";
 
 /** Each tab of a connected room has its own page. */
-const ROOM_TABS = ["hints", "checks", "items", "tracker"] as const;
+const ROOM_TABS = ["hints", "checks", "items", "history", "tracker"] as const;
 
 export type RoomTab = (typeof ROOM_TABS)[number];
 

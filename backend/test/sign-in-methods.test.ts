@@ -136,6 +136,8 @@ await describe("sign-in methods", () => {
       assert.equal(config.hasPasskeys, isPossible, site);
       assert.equal(config.adminPassword, null);
     }
+    const { rooms } = readConfig({ ...env, ROOM_PUBLIC_PORT: "443" });
+    assert.deepEqual([rooms.address.port, rooms.gatewayPort], [443, 28000]);
     assert.throws(() => readConfig({ ...env, ADMIN_PASSWORD: "short" }));
   });
 
@@ -303,5 +305,41 @@ await describe("sign-in methods", () => {
     }
     // The rest goes on.
     assert.equal(await visitor.isAdmin(), true);
+  });
+
+  void test("the log tells each step, and how it was done", async () => {
+    await onDatabase("delete from audit");
+    const setup: TwoFactorSetup = await turnOn(admin);
+    const other: Visitor = new Visitor();
+    await other.signIn();
+    await other.send("POST", "/auth/two-factor/verify-totp", {
+      code: "000000",
+    });
+    await other.send("POST", "/auth/two-factor/verify-totp", {
+      code: codeOf(setup.totpURI, 1),
+    });
+    const passkey: FakePasskey = new FakePasskey(SITE);
+    await addPasskey(admin, passkey);
+    await usePasskey(new Visitor(), passkey);
+    const [saved] = (await methods(admin)).passkeys;
+    await admin.send("DELETE", `/account/passkeys/${saved?.id ?? ""}`);
+    const rows = await onDatabase(
+      "select actor, action, detail from audit order by id",
+    );
+    assert.deepEqual(
+      rows.map(
+        ({ actor, action, detail }) =>
+          `${String(actor)} ${String(action)} ${String(detail).split(",")[0] ?? ""}`,
+      ),
+      [
+        "admin two-factor.on Not a known browser",
+        "visitor sign-in.password Not a known browser",
+        "visitor sign-in.failed Code",
+        "admin sign-in Code",
+        "admin passkey.add My phone",
+        "admin sign-in Passkey",
+        "admin passkey.remove null",
+      ],
+    );
   });
 });

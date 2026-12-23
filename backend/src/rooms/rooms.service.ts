@@ -53,6 +53,8 @@ const NO_GAME: GameInfo = {
     releaseMode: "auto",
     collectMode: "auto",
     remainingMode: "goal",
+    freeHintMinutes: 0,
+    stuckHintMinutes: 0,
   },
 };
 
@@ -199,6 +201,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       version: game.version,
       players: game.players.map((player): RoomPlayer => ({
         ...player,
+        goal: player.goal ?? null,
         files: toFiles(
           game,
           ({ slot, isSpoiler }): boolean => slot === player.slot && !isSpoiler,

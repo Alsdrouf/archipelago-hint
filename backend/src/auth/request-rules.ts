@@ -4,10 +4,12 @@ import * as z from "zod";
 
 import { PASSKEY_NAME_MAX, PASSWORD_MAX } from "../contract.js";
 import type { Database } from "../database/database.js";
+import type { AuditService } from "../audit/audit.service.js";
+import { networkOf } from "../shared/address.js";
 import { AddressLimit } from "../shared/address-limit.js";
 import { SIGN_IN_AGAIN } from "./recent.js";
+import { logAuthRequest, SIGN_IN } from "./sign-in-log.js";
 
-export const SIGN_IN = "/sign-in/username";
 /** Set by the website from the connection, so that visitors can't choose it. */
 export const CLIENT_ADDRESS_HEADER = "x-client-address";
 
@@ -24,6 +26,12 @@ const anything = z.record(z.string(), z.unknown());
  */
 const BODIES: Readonly<Record<string, z.ZodType>> = {
   [SIGN_IN]: z.strictObject({ password }),
+  "/change-password": z.strictObject({
+    currentPassword: password,
+    newPassword: password,
+    // Someone who knew the old one must not stay signed in.
+    revokeOtherSessions: z.literal(true),
+  }),
   "/two-factor/enable": z.strictObject({ password }),
   "/two-factor/disable": z.strictObject({ password }),
   "/two-factor/generate-backup-codes": z.strictObject({ password }),
@@ -63,7 +71,7 @@ const addressOf = (headers: Headers | undefined): string =>
 /** This website's own rules, before and after Better Auth handles a request. */
 // The types depend on Better Auth's functions, which don't export them.
 // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types, @typescript-eslint/explicit-function-return-type
-export function requestRules(database: Kysely<Database>) {
+export function requestRules(database: Kysely<Database>, audit: AuditService) {
   // By address, as otherwise anyone could keep the admin out.
   const limit: AddressLimit = new AddressLimit(
     MAX_WRONG_PASSWORDS,
@@ -79,7 +87,9 @@ export function requestRules(database: Kysely<Database>) {
         });
       }
       if (context.path !== SIGN_IN) return undefined;
-      if (limit.isReached(addressOf(context.headers))) {
+      const address: string = addressOf(context.headers);
+      if (limit.isReached(address)) {
+        await audit.count("visitor", "sign-in.blocked", networkOf(address));
         throw new APIError("TOO_MANY_REQUESTS", {
           message: "Too many wrong passwords. Try again in 15 minutes.",
         });
@@ -95,9 +105,18 @@ export function requestRules(database: Kysely<Database>) {
       }
       return { context: { body: { username: admin.username } } };
     }),
-    // eslint-disable-next-line @typescript-eslint/require-await -- Better Auth expects a promise.
     after: createAuthMiddleware(async (context) => {
-      const { returned } = context.context;
+      const { returned, newSession } = context.context;
+      await logAuthRequest(audit, {
+        path: context.path,
+        headers: context.headers,
+        address: addressOf(context.headers),
+        body: context.body as unknown,
+        error: isAPIError(returned)
+          ? { status: returned.statusCode, code: returned.body?.code }
+          : null,
+        hasTwoFactor: newSession?.user["twoFactorEnabled"] === true,
+      });
       if (context.path === SIGN_IN) {
         const address: string = addressOf(context.headers);
         if (!isAPIError(returned)) limit.forget(address);

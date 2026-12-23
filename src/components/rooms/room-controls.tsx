@@ -12,6 +12,7 @@ import { useState, type ReactElement } from "react";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { RoomBackups } from "@/components/rooms/room-backups";
 import { RoomConsole } from "@/components/rooms/room-console";
+import { RoomDiscord } from "@/components/rooms/room-discord";
 import { RoomFiles } from "@/components/rooms/room-files";
 import { RoomSettingsForm } from "@/components/rooms/room-settings";
 import { callApi, errorMessage } from "@/lib/api";
@@ -91,6 +92,7 @@ export function RoomControls({
           <Tabs.List mb="md">
             {hasGame && <Tabs.Tab value="console">Console</Tabs.Tab>}
             <Tabs.Tab value="settings">Settings</Tabs.Tab>
+            <Tabs.Tab value="discord">Discord</Tabs.Tab>
             {hasGame && <Tabs.Tab value="backups">Backups</Tabs.Tab>}
             {management.otherFiles.length > 0 && (
               <Tabs.Tab value="files">Spoiler and other files</Tabs.Tab>
@@ -105,6 +107,9 @@ export function RoomControls({
               management={management}
               onChange={onChange}
             />
+          </Tabs.Panel>
+          <Tabs.Panel value="discord">
+            <RoomDiscord />
           </Tabs.Panel>
           <Tabs.Panel value="backups">
             <RoomBackups roomId={room.id} />

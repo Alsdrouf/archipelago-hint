@@ -1,13 +1,19 @@
 import * as z from "zod";
 
-import type { ApworldReport, RoomSettings } from "../contract.js";
+import type { ApworldReport, PlayerGoal, RoomSettings } from "../contract.js";
 import { roomSettings } from "../shared/room-schemas.js";
 
 /** What read_game.py finds in an uploaded game. */
 export type GameInfo = {
   seed: string;
   version: string;
-  players: { slot: number; name: string; game: string }[];
+  players: {
+    slot: number;
+    name: string;
+    game: string;
+    /** Missing in rooms from before goals were read. */
+    goal?: PlayerGoal | null | undefined;
+  }[];
   files: {
     name: string;
     slot: number | null;
@@ -22,7 +28,17 @@ export const gameInfo: z.ZodType<GameInfo> = z.object({
   seed: z.string(),
   version: z.string(),
   players: z.array(
-    z.object({ slot: z.number(), name: z.string(), game: z.string() }),
+    z.object({
+      slot: z.number(),
+      name: z.string(),
+      game: z.string(),
+      goal: z
+        .object({
+          goal: z.string().nullable(),
+          related: z.array(z.object({ name: z.string(), value: z.string() })),
+        })
+        .nullish(),
+    }),
   ),
   files: z.array(
     z.object({
@@ -39,7 +55,12 @@ export const gameInfo: z.ZodType<GameInfo> = z.object({
 export type RoomContainer = {
   roomId: string;
   state: "running" | "ended" | "crashed";
+  /** Null unless it crashed. */
+  crash: { /** ISO 8601. */ at: string; isOutOfMemory: boolean } | null;
 };
+
+/** Something that went wrong in the runner, for the admin's log. */
+export type Problem = { source: string; problem: string };
 
 /** Where the gateway finds a room. */
 export type RoomTarget = { host: string; port: number };

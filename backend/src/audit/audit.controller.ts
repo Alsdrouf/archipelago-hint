@@ -3,6 +3,7 @@ import * as z from "zod";
 
 import {
   AUDIT_KINDS,
+  type AuditFilter,
   type AuditKind,
   type AuditResponse,
 } from "../contract.js";
@@ -10,8 +11,13 @@ import { pageQuery } from "../shared/page-query.js";
 import { parse } from "../shared/parse.js";
 import { AuditService } from "./audit.service.js";
 
+const FILTERS: AuditFilter[] = [
+  "problems",
+  ...(Object.keys(AUDIT_KINDS) as AuditKind[]),
+];
+
 const listQuery = pageQuery.extend({
-  kind: z.enum(Object.keys(AUDIT_KINDS) as AuditKind[]).optional(),
+  kind: z.enum(FILTERS).optional(),
 });
 
 @Controller("audit")

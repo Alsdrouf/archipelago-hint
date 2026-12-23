@@ -1,0 +1,45 @@
+# Optional: puts the website and the room behind a Traefik that already runs on this
+# server, both encrypted. Add it after the production file:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.traefik.yml up --build --detach --wait
+# Its settings are at the end of .env.example.
+services:
+  web:
+    # Only Traefik can reach it.
+    ports: !reset []
+    networks:
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.archipelago-hint.rule=Host(`${SITE_DOMAIN:?Set it in .env to the name in SITE_URL, such as hints.example.com}`)"
+      - "traefik.http.routers.archipelago-hint.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.archipelago-hint.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-myresolver}"
+      - "traefik.http.routers.archipelago-hint.service=archipelago-hint"
+      - "traefik.http.services.archipelago-hint.loadbalancer.server.port=3000"
+
+  api:
+    environment:
+      # What players get to see. The gateway itself stays on ROOM_PORT.
+      ROOM_PUBLIC_PORT: ${ROOM_PUBLIC_PORT:-443}
+
+  # Games connect with WebSockets, which Traefik passes on by itself.
+  gateway:
+    ports: !reset []
+    environment:
+      ROOM_BEHIND_PROXY: "true"
+    networks:
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.archipelago-hint-room.rule=Host(`${ROOM_DOMAIN:?Set it in .env to a name of its own, such as room.example.com}`)"
+      - "traefik.http.routers.archipelago-hint-room.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.archipelago-hint-room.tls.certresolver=${TRAEFIK_CERT_RESOLVER:-myresolver}"
+      - "traefik.http.routers.archipelago-hint-room.service=archipelago-hint-room"
+      - "traefik.http.services.archipelago-hint-room.loadbalancer.server.port=${ROOM_PORT:-28000}"
+
+networks:
+  # The one that Traefik is in.
+  traefik:
+    name: ${TRAEFIK_NETWORK:-traefik}
+    external: true

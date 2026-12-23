@@ -3,7 +3,12 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type { ApworldReport } from "../src/contract.js";
-import type { Catalog, GameInfo, Generation } from "../src/runner/protocol.js";
+import type {
+  Catalog,
+  GameInfo,
+  Generation,
+  Problem,
+} from "../src/runner/protocol.js";
 import { config } from "./site.js";
 
 /** What it finds in each .apworld. */
@@ -32,8 +37,14 @@ export const GAME: GameInfo = {
   seed: "1",
   version: "0.6.8",
   players: [
+    // As it was before goals were read.
     { slot: 1, name: "Alice", game: "VVVVVV" },
-    { slot: 2, name: "Bob", game: "Factorio" },
+    {
+      slot: 2,
+      name: "Bob",
+      game: "Factorio",
+      goal: { goal: "Rocket", related: [] },
+    },
   ],
   files: [
     { name: "AP-1-P2-Bob.zip", slot: 2, isSpoiler: false, size: 4 },
@@ -45,6 +56,8 @@ export const GAME: GameInfo = {
     releaseMode: "auto",
     collectMode: "auto",
     remainingMode: "goal",
+    freeHintMinutes: 0,
+    stuckHintMinutes: 0,
   },
 };
 
@@ -89,6 +102,15 @@ export const generations: Map<string, Generation> = new Map<
 /** The settings of each game that it was asked to make. */
 export const generated: string[][] = [];
 
+/** What happened in the game. Each is only told once. */
+export const events: string[] = [];
+/** What was typed in the console. */
+export const commands: string[] = [];
+
+/** Rooms that crashed, and when. */
+export const crashes: Map<string, string> = new Map<string, string>();
+export const problems: Problem[] = [];
+
 /** Stands in for the runner, which needs Docker. */
 export const running: Set<string> = new Set<string>();
 const runner: Server = createServer((request, response): void => {
@@ -103,7 +125,8 @@ const runner: Server = createServer((request, response): void => {
     body += part.toString();
   });
   request.on("end", (): void => {
-    if (kind === "games") {
+    if (kind === "problems") answer(200, problems.splice(0));
+    else if (kind === "games") {
       answer(200, id === "template" ? { yaml: "name: Player" } : catalog);
     } else if (kind === "uploads") {
       // The "file" of these tests is the name of its module.
@@ -167,16 +190,33 @@ const runner: Server = createServer((request, response): void => {
         answer(202);
       }
     } else if (id === "") {
-      answer(
-        200,
-        [...running].map((roomId: string) => ({
+      answer(200, [
+        ...[...running].map((roomId) => ({
           roomId,
           state: "running",
+          crash: null,
         })),
-      );
+        ...[...crashes].map(([roomId, crashedAt]) => ({
+          roomId,
+          state: "crashed",
+          crash: { at: crashedAt, isOutOfMemory: true },
+        })),
+      ]);
     } else if (action === "game") answer(200, GAME);
-    else if (action === "log") answer(200, { lines: [] });
-    else if (action === "backups") answer(200, { backups: [] });
+    else if (action === "log") {
+      const text: string | undefined = commands.at(-1);
+      answer(200, { lines: text ? [{ id: "1", text: `Did ${text}` }] : [] });
+    } else if (action === "events") {
+      const lines = events
+        .splice(0)
+        .map((text) => ({ id: new Date().toISOString(), text }));
+      answer(200, { lines });
+    } else if (action === "command") {
+      commands.push((JSON.parse(body) as { command: string }).command);
+      answer(204);
+    } else if (action === "reachable") {
+      answer(200, { reachable: { 1: [5] }, isUpdating: false });
+    } else if (action === "backups") answer(200, { backups: [] });
     else if (action === "files") answer(200, "data");
     else if (action === "start") {
       running.add(id);

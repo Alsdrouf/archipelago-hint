@@ -13,7 +13,11 @@ export type ApiData<T> = {
 };
 
 /** Loads something from the API, and again every so often if asked to. */
-export function useApi<T>(path: string, refreshMs?: number): ApiData<T> {
+export function useApi<T>(
+  /** Null to not load anything, and to keep what is there. */
+  path: string | null,
+  refreshMs?: number,
+): ApiData<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Goes up to load it again. */
@@ -23,13 +27,15 @@ export function useApi<T>(path: string, refreshMs?: number): ApiData<T> {
     [],
   );
 
-  useEffect((): (() => void) => {
+  useEffect((): (() => void) | undefined => {
+    if (path === null) return undefined;
+    const address: string = path;
     const controller: AbortController = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function load(): Promise<void> {
       try {
-        const answer: unknown = await callApi("GET", path, {
+        const answer: unknown = await callApi("GET", address, {
           signal: controller.signal,
         });
         setData(answer as T);

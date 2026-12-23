@@ -6,6 +6,7 @@ import {
   type Player,
 } from "archipelago.js";
 
+import { isRecord } from "@/lib/room-value";
 import { itemKind, type ItemKind } from "@/lib/server-feed";
 
 /** A location holds one item, so the location identifies the hint. */
@@ -73,10 +74,6 @@ type RawHint = {
 };
 
 const EMPTY: HintSnapshot = { status: "loading", hints: [], needs: {} };
-
-function isRecord(value: JSONSerializable | undefined): value is JSONRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function parseHint(value: JSONSerializable): RawHint | null {
   if (!isRecord(value)) return null;
@@ -148,6 +145,15 @@ function hasFlag(flags: number, flag: number): boolean {
   return (flags & flag) === flag;
 }
 
+/** What an item is, from the numbers that the server sends. */
+export function flagsKind(flags: number): ItemKind {
+  return itemKind({
+    progression: hasFlag(flags, itemClassifications.progression),
+    useful: hasFlag(flags, itemClassifications.useful),
+    trap: hasFlag(flags, itemClassifications.trap),
+  });
+}
+
 function createHintStore(client: Client): HintStore {
   const { team, slot: selfSlot } = client.players.self;
   const needsKey: string = `archipelago-hint:needs:${String(team)}`;
@@ -189,11 +195,7 @@ function createHintStore(client: Client): HintStore {
         hints.set(id, {
           id,
           item: client.package.lookupItemName(gameOf(raw.receiver), raw.item),
-          kind: itemKind({
-            progression: hasFlag(raw.flags, itemClassifications.progression),
-            useful: hasFlag(raw.flags, itemClassifications.useful),
-            trap: hasFlag(raw.flags, itemClassifications.trap),
-          }),
+          kind: flagsKind(raw.flags),
           receiver: toPlayer(raw.receiver),
           finder: toPlayer(raw.finder),
           location: client.package.lookupLocationName(

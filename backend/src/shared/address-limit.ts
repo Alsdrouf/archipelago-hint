@@ -1,3 +1,5 @@
+import { networkOf } from "./address.js";
+
 /** Keeps many addresses from filling the memory. */
 const MAX_ADDRESSES = 10_000;
 
@@ -13,26 +15,27 @@ export class AddressLimit {
   ) {}
 
   isReached(address: string, now: number = Date.now()): boolean {
-    const found: Uses | undefined = this.uses.get(address);
+    const found: Uses | undefined = this.uses.get(networkOf(address));
     return found !== undefined && found.until > now && found.count >= this.max;
   }
 
   count(address: string, now: number = Date.now()): void {
-    const found: Uses | undefined = this.uses.get(address);
+    const network: string = networkOf(address);
+    const found: Uses | undefined = this.uses.get(network);
     if (found && found.until > now) {
       found.count += 1;
       return;
     }
     // Added again at the end, so that the first one is always the oldest.
-    this.uses.delete(address);
+    this.uses.delete(network);
     if (this.uses.size >= MAX_ADDRESSES) {
       const oldest: string | undefined = this.uses.keys().next().value;
       if (oldest !== undefined) this.uses.delete(oldest);
     }
-    this.uses.set(address, { count: 1, until: now + this.windowMs });
+    this.uses.set(network, { count: 1, until: now + this.windowMs });
   }
 
   forget(address: string): void {
-    this.uses.delete(address);
+    this.uses.delete(networkOf(address));
   }
 }

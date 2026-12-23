@@ -234,6 +234,36 @@ const MIGRATIONS: Record<string, Migration> = {
         .execute();
     },
   },
+  "007-hint-rules-and-discord": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await sql`
+        update room set settings =
+          '{"freeHintMinutes": 0, "stuckHintMinutes": 0}'::jsonb || settings
+      `.execute(database);
+      await database.schema
+        .createTable("discord")
+        // There is only one.
+        .addColumn("id", "integer", (column) =>
+          column
+            .primaryKey()
+            .defaultTo(1)
+            .check(sql`id = 1`),
+        )
+        .addColumn("webhook", "text", (column) => column.notNull())
+        .addColumn("news", "jsonb", (column) => column.notNull())
+        .execute();
+    },
+  },
+  "008-audit-count": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .alterTable("audit")
+        .addColumn("count", "integer", (column) =>
+          column.notNull().defaultTo(1),
+        )
+        .execute();
+    },
+  },
 };
 
 const provider: MigrationProvider = {

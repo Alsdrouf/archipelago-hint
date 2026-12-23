@@ -5,6 +5,8 @@ import { Button, Group, Table, Text } from "@mantine/core";
 import { useRouter } from "next/navigation";
 import type { ReactElement } from "react";
 
+import { PlayerGoalText } from "@/components/player-goal-text";
+import { PlayerActions } from "@/components/rooms/player-actions";
 import { RoomFiles } from "@/components/rooms/room-files";
 import { DEFAULT_TAB } from "@/lib/room-paths";
 import { openRoom } from "@/lib/saved-connection";
@@ -30,6 +32,10 @@ export function RoomPlayers({
     router.push(`/${DEFAULT_TAB}`);
   }
 
+  const hasGoals: boolean = room.players.some(
+    ({ goal }: RoomPlayer): boolean => goal !== null,
+  );
+
   return (
     <Table.ScrollContainer minWidth={640}>
       <Table verticalSpacing="xs">
@@ -37,6 +43,7 @@ export function RoomPlayers({
           <Table.Tr>
             <Table.Th>Player</Table.Th>
             <Table.Th>Game</Table.Th>
+            {hasGoals && <Table.Th>Goal</Table.Th>}
             <Table.Th>Files</Table.Th>
             <Table.Th aria-label="Actions" />
           </Table.Tr>
@@ -57,6 +64,11 @@ export function RoomPlayers({
                   )}
                 </Table.Td>
                 <Table.Td>{player.game}</Table.Td>
+                {hasGoals && (
+                  <Table.Td>
+                    <PlayerGoalText goal={player.goal} />
+                  </Table.Td>
+                )}
                 <Table.Td>
                   {player.files.length > 0 ? (
                     <RoomFiles roomId={room.id} files={player.files} />
@@ -68,6 +80,9 @@ export function RoomPlayers({
                 </Table.Td>
                 <Table.Td>
                   <Group gap="xs" justify="flex-end" wrap="nowrap">
+                    {room.management !== null && (
+                      <PlayerActions room={room} player={player} />
+                    )}
                     <Button
                       size="compact-sm"
                       variant={isOwn ? "filled" : "default"}

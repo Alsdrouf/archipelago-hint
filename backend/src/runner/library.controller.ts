@@ -24,6 +24,7 @@ import * as z from "zod";
 import type { EntryYaml } from "../contract.js";
 import { InternalGuard } from "../shared/internal.guard.js";
 import { parse } from "../shared/parse.js";
+import { pipeTo } from "../shared/pipe-to.js";
 import { Library } from "./library.js";
 import {
   roomId,
@@ -101,7 +102,7 @@ export class LibraryController {
   ): Promise<void> {
     const file = await this.uploads.open(parse(roomId, id));
     if (!file) throw new NotFoundException("This file no longer exists.");
-    file.stream.pipe(response.type("application/octet-stream"));
+    pipeTo(response.type("application/octet-stream"), file.stream);
   }
 
   @Delete("uploads/:id")
@@ -131,7 +132,7 @@ export class LibraryController {
     @Res() response: Response,
   ): Promise<void> {
     const file = await this.library.openWorld(parse(moduleName, module));
-    file.createReadStream().pipe(response.type("application/octet-stream"));
+    pipeTo(response.type("application/octet-stream"), file.createReadStream());
   }
 
   @Delete("worlds/:module")

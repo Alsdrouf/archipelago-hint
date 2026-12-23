@@ -8,6 +8,7 @@ import type {
 } from "../src/contract.js";
 import {
   GAME,
+  commands,
   generations,
   running,
   startRunner,
@@ -122,6 +123,13 @@ await describe("rooms", () => {
     assert.equal((await file(admin, "..%2Fgame.zip")).status, 400);
   });
 
+  void test("everyone sees the goals, also when an older room has none", async () => {
+    assert.deepEqual(
+      (await player.room()).players.map(({ goal }) => goal),
+      [null, { goal: "Rocket", related: [] }],
+    );
+  });
+
   void test("a connection wakes it, unless the admin stopped it", async () => {
     assert.equal((await asGateway("open", "wrong")).status, 401);
     running.clear();
@@ -154,6 +162,33 @@ await describe("rooms", () => {
       await send(admin, "POST", `/rooms/${id}/command`, { command }),
       400,
     );
+  });
+
+  void test("the admin helps a player without knowing the commands", async () => {
+    const path = (slot: number): string =>
+      `/rooms/${id}/players/${String(slot)}/action`;
+    const release = { action: "release" };
+    assert.equal(await send(player, "POST", path(1), release), 401);
+    assert.equal(await send(admin, "POST", path(9), release), 404);
+    assert.equal(await send(admin, "POST", path(1), { action: "ban" }), 400);
+    const item = { action: "item", item: "Rocket\n/exit" };
+    assert.equal(await send(admin, "POST", path(2), item), 400);
+    assert.deepEqual(await admin.json("POST", path(1), release), {
+      answer: ["Did /release Alice"],
+    });
+    await admin.json("POST", path(2), { action: "item", item: 'A" /exit' });
+    assert.deepEqual(commands, [
+      "/release Alice",
+      String.raw`/send "Bob" "A\" /exit"`,
+    ]);
+  });
+
+  void test("everyone sees what can be reached", async () => {
+    assert.deepEqual(await player.json("GET", `/rooms/${id}/reachable`), {
+      reachable: { 1: [5] },
+      isUpdating: false,
+    });
+    assert.equal(await send(player, "GET", "/rooms/nope/reachable"), 404);
   });
 
   void test("another one takes its place, and it can come back", async () => {

@@ -27,6 +27,24 @@ to your game. For the others, "Update %" sends `!status`, which the whole room s
 in chat; their checks are then counted live and shared with everyone using this app. The box under the feed sends chat and
 server commands such as `!hint`, and completes commands, items and locations.
 
+In a room that this website hosts, the page also shows what everyone has to do to win.
+Players can ask for it in any client with `!goal`, or `!goal Alice` for one player, and the
+admin with `/goal` in the console. It comes from the spoiler log inside the generated game,
+so games made without one don't tell. It goes by what a game calls its options, and says so
+when none of them chooses the goal. Other servers don't share this.
+
+These rooms also share the following, which other servers don't:
+
+- everyone's exact progress as it happens, when they did their last check and how long they
+  have played, so there is no "Update %"
+- the checks of every player, and which of them can be reached now
+- a history of everything that was found, with the results: who reached their goal first,
+  who found the most for others, and everyone's progress over time
+
+It is kept with the room's progress. For a room from before this, the history starts with
+what was found until then, without times. Play time counts while a game is connected, and
+not for tools like this one.
+
 ### Hints
 
 The page lists every hint in the room. The search bar takes names, or filters
@@ -64,7 +82,13 @@ Anyone can star a hint as a priority, which everyone using the app sees too.
 The checks table lists every location in your own world, whether it is done, and
 the item there if it was hinted. Clicking a check
 opens its hint, or asks for one. It has the same search, plus `isHinted`, and its
-`status` is `left`, `blocked` or `done`. Servers don't share other players' checks.
+`status` is `left`, `blocked` or `done`. Servers don't share other players' checks,
+except for the rooms of this website, where you can choose a player above the table.
+
+In a game that was made on this website, `isReachable: true` shows what can be done right
+now by the game's own rules, for any game. The website makes the game again in the background
+to find out, so it is up to a minute behind. It isn't known for uploaded games, or once an
+update of a game or of Archipelago makes it come out differently.
 
 The items tab lists what you received, newest first or added up, and can be searched
 with `type`, `from`, `item` and `location`. Clicking an item in the
@@ -151,9 +175,16 @@ removes two-step sign-in and the passkeys. Run it where the website runs, withou
 docker compose -f docker-compose.prod.yml exec api node dist/src/reset-admin.js
 ```
 
-"Admin log" in the admin's menu has what happened with rooms, games and the players'
-settings: console commands, restored backups, removed files and so on. It keeps the names
-of what was deleted, never has passwords, and forgets everything after 180 days.
+"Logs" in the admin's menu has everything important that happened:
+
+- rooms, games and the players' settings, such as console commands and restored backups
+- sign-ins, wrong passwords and codes, and changes of the password or passkeys, with the
+  visitor's address and browser
+- problems, such as a room that crashed, a game that couldn't be made or an error of the
+  website. "Problems" in the filter shows only these
+
+What happens again within an hour is counted in one entry. The logs keep the names of what
+was deleted, never have passwords, and forget everything after 180 days.
 
 `backend/` holds the API: [NestJS](https://nestjs.com) with
 [Better Auth](https://better-auth.com) and PostgreSQL. Browsers only reach it through
@@ -177,7 +208,13 @@ hints as one of them. The admin also finds there:
 
 - start, stop and restart
 - the server's console, with its commands
+- "Manage" next to each player, to release or collect, give an item, tell where an item is
+  or give a free hint
 - the name, password, hint cost, and the release, collect and remaining rules
+- a free hint for everyone after some time of play, and a hint for whoever hasn't found
+  anything for a while
+- Discord, to tell a channel when someone reaches their goal, gets a hint or finds something
+  important. It needs the address of a webhook, which only the server keeps
 - backups, made every hour while people play and when the room stops, to go back to
 - the spoiler log
 
@@ -251,7 +288,13 @@ from outside.
 By default only the server itself can open it, at http://localhost:3000, so put a
 reverse proxy with HTTPS in front. It has to pass on the `Host` header and add the
 visitor's address to `X-Forwarded-For`, which limits how often someone can try
-passwords. Traefik and Caddy do both by themselves. These can be set in the `.env` file:
+passwords. Traefik and Caddy do both by themselves. Without one, visitors can make up an
+address and get around these limits, so only open it directly in a network you trust.
+
+With HTTPS in `SITE_URL`, browsers remember for half a year to only open this name with
+HTTPS, on any port. Other names under it aren't affected.
+
+These can be set in the `.env` file:
 
 | Setting               | Default       | Use                                                                             |
 | --------------------- | ------------- | ------------------------------------------------------------------------------- |
@@ -268,7 +311,8 @@ passwords. Traefik and Caddy do both by themselves. These can be set in the `.en
 | `WEB_PORT`            | `3000`        | Port on the server                                                              |
 | `WEB_BIND`            | `127.0.0.1`   | Set to `0.0.0.0` to allow access from other computers                           |
 
-Open the port of the room in the firewall. It doesn't go through the reverse proxy, so
+Unless you use Traefik as below, open the port of the room in the firewall. It doesn't go
+through the reverse proxy, so
 with a service such as Cloudflare in front of the website, set `ROOM_DOMAIN` to a name
 that leads to the server itself. Games connect without encryption there, as to
 self-hosted servers. To also offer it, mount a certificate in the `gateway` service and
@@ -276,6 +320,33 @@ set `ROOM_CERT` and `ROOM_CERT_KEY` to its files. The website's own pages reach 
 room through the website, so they need neither.
 
 Changing the domain or port doesn't change files that players already have.
+
+### With Traefik
+
+If Traefik already runs on the server, `docker-compose.traefik.yml` puts the website and the
+room behind it. Games then connect encrypted, on the same port as websites, so the port of
+the room doesn't have to be open. Traefik gets the certificates and renews them.
+
+1. Make two names lead to the server, such as `hints.example.com` for the website and
+   `room.example.com` for the room.
+2. Set `SITE_URL=https://hints.example.com`, `SITE_DOMAIN=hints.example.com` and
+   `ROOM_DOMAIN=room.example.com` in `.env`.
+3. Set `TRAEFIK_NETWORK` (`traefik`), `TRAEFIK_ENTRYPOINT` (`websecure`) and
+   `TRAEFIK_CERT_RESOLVER` (`myresolver`) if they are called otherwise in your Traefik.
+4. Start it with both files:
+
+```bash
+docker compose -f docker-compose.prod.yml -f docker-compose.traefik.yml up --build --detach --wait
+```
+
+Players connect to `room.example.com:443`. Set `ROOM_PUBLIC_PORT` if Traefik uses another
+port. A game that can't use encryption can't connect this way. Each address can have 50
+connections to the room at once.
+
+With another reverse proxy, send the room's name to the `gateway` service with WebSockets
+allowed, and set `ROOM_PUBLIC_PORT` and `ROOM_BEHIND_PROXY=true` yourself.
+
+### Backups
 
 The password, the players' settings and the log are in the `db` volume, and the games and
 their progress in `rooms`. To back up the first:

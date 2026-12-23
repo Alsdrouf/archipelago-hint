@@ -1,7 +1,8 @@
 import type { IncomingMessage, Server } from "node:http";
-import { connect, type Socket } from "node:net";
+import { connect, isIP, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 
+import { CLIENT_ADDRESS_HEADER } from "../auth/request-rules.js";
 import type { Config } from "../config.js";
 
 /** All that a room needs to know about the browser's connection. */
@@ -19,9 +20,8 @@ const PASSED_HEADERS: readonly string[] = [
  */
 export function serveRoomSockets(
   server: Server,
-  { rooms: { address, gatewayHost } }: Config,
+  { rooms: { gatewayHost, gatewayPort: port } }: Config,
 ): void {
-  const { port } = address;
   server.on(
     "upgrade",
     (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
@@ -41,6 +41,10 @@ export function serveRoomSockets(
           return typeof value === "string" ? [`${name}: ${value}`] : [];
         },
       );
+      // For the limit of each person. Next.js put it there.
+      const address: string =
+        request.headers[CLIENT_ADDRESS_HEADER]?.toString() ?? "";
+      if (isIP(address) !== 0) headers.push(`X-Forwarded-For: ${address}`);
       gateway.write(
         [
           "GET / HTTP/1.1",

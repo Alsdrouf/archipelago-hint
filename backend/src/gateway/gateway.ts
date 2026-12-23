@@ -1,6 +1,8 @@
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { TLSSocket, type SecureContext } from "node:tls";
 
+import { networkOf } from "../shared/address.js";
+
 /** Encrypted connections start with this byte. */
 const TLS_HANDSHAKE = 0x16;
 const MAX_HEAD_BYTES = 16 * 1024;
@@ -9,6 +11,8 @@ const HEAD_TIMEOUT_MS = 10_000;
 const ROOM_READY_MS = 30_000;
 const RETRY_MS = 200;
 const MAX_CONNECTIONS = 500;
+/** Enough for a home where several people play several games. */
+export const MAX_PER_PERSON = 50;
 
 export type Target = { host: string; port: number };
 /** Wakes the room. Null when there is none, or it was stopped. */
@@ -18,6 +22,8 @@ type GatewayOptions = {
   openRoom: OpenRoom;
   /** Null to only take connections that aren't encrypted. */
   secureContext: SecureContext | null;
+  /** Without one, visitors could make up their address, so it isn't used. */
+  isBehindProxy: boolean;
 };
 
 function refuse(socket: Socket, status: string, message: string): void {
@@ -55,6 +61,14 @@ function readHead(socket: Socket): Promise<Buffer | null> {
 function wantsWebSocket(head: Buffer): boolean {
   const text: string = head.toString("latin1");
   return text.startsWith("GET ") && /\r\nupgrade: *websocket *\r\n/i.test(text);
+}
+
+/** The last one is from the proxy. Visitors can put anything in the ones before it. */
+function forwardedAddress(head: Buffer): string | null {
+  const lines: RegExpMatchArray[] = [
+    ...head.toString("latin1").matchAll(/\r\nx-forwarded-for:([^\r\n]*)/gi),
+  ];
+  return lines.at(-1)?.[1]?.split(",").at(-1)?.trim() || null;
 }
 
 function connectOnce({ host, port }: Target): Promise<Socket | null> {
@@ -109,6 +123,8 @@ export class Gateway {
   });
   /** How many are connected. */
   private open = 0;
+  /** The same for each person, also while they wait for the room. */
+  private readonly people: Map<string, number> = new Map<string, number>();
 
   constructor(private readonly options: GatewayOptions) {}
 
@@ -154,6 +170,24 @@ export class Gateway {
     });
   }
 
+  /** Counts the connection for whoever makes it, unless they have too many. */
+  private admit(socket: Socket, head: Buffer): boolean {
+    const address: string | null = this.options.isBehindProxy
+      ? forwardedAddress(head)
+      : null;
+    if (address === null || socket.destroyed) return true;
+    const person: string = networkOf(address);
+    const count: number = this.people.get(person) ?? 0;
+    if (count >= MAX_PER_PERSON) return false;
+    this.people.set(person, count + 1);
+    socket.once("close", (): void => {
+      const left: number = (this.people.get(person) ?? 1) - 1;
+      if (left > 0) this.people.set(person, left);
+      else this.people.delete(person);
+    });
+    return true;
+  }
+
   private async forward(socket: Socket): Promise<void> {
     const head: Buffer | null = await readHead(socket);
     if (!head) {
@@ -166,6 +200,10 @@ export class Gateway {
         "426 Upgrade Required",
         "This is an Archipelago room. Connect to it with your game.\n",
       );
+      return;
+    }
+    if (!this.admit(socket, head)) {
+      refuse(socket, "429 Too Many Requests", "Too many connections.\n");
       return;
     }
 

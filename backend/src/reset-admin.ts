@@ -1,3 +1,4 @@
+import { AuditService } from "./audit/audit.service.js";
 import { createAdmin } from "./auth/admin.js";
 import { createAuth } from "./auth/auth.js";
 import { readConfig, type Config } from "./config.js";
@@ -11,5 +12,7 @@ if (config.adminPassword === null) {
 }
 const database = openDatabase(config.databaseUrl);
 await database.deleteFrom("user").execute();
-await createAdmin(config, database, createAuth(config, database));
+const audit = new AuditService(database);
+await createAdmin(config, database, createAuth(config, database, audit));
+await audit.record("website", "password.reset", "Admin");
 await database.destroy();

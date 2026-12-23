@@ -11,6 +11,7 @@ import type {
   ApworldState,
   AuditAction,
   AuditActor,
+  DiscordNews,
   RoomSettings,
 } from "../contract.js";
 import type { GameInfo } from "../runner/protocol.js";
@@ -100,10 +101,18 @@ type ApworldTable = {
 type AuditTable = {
   id: Generated<number>;
   createdAt: Generated<Date>;
+  count: Generated<number>;
   actor: AuditActor;
   action: AuditAction;
   target: string;
   detail: string | null;
+};
+
+/** Where to post what happens in the room. At most one row. */
+type DiscordTable = {
+  id: Generated<number>;
+  webhook: string;
+  news: JSONColumnType<DiscordNews[]>;
 };
 
 export type Database = {
@@ -114,6 +123,7 @@ export type Database = {
   roomEntry: RoomEntryTable;
   apworld: ApworldTable;
   audit: AuditTable;
+  discord: DiscordTable;
 };
 
 /** NestJS can't inject by type here, as Kysely's is generic. */

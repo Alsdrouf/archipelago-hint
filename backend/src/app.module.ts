@@ -6,12 +6,15 @@ import { AddedGamesController } from "./added-games/added-games.controller.js";
 import { AddedGamesService } from "./added-games/added-games.service.js";
 import { AuditController } from "./audit/audit.controller.js";
 import { AuditService } from "./audit/audit.service.js";
+import { ProblemWatch } from "./audit/problem-watch.service.js";
 import { AccountController } from "./auth/account.controller.js";
 import { AUTH, type Auth } from "./auth/auth.js";
 import { SessionGuard } from "./auth/session.guard.js";
 import { SignInMethodsService } from "./auth/sign-in-methods.service.js";
 import { CONFIG, type Config } from "./config.js";
 import { DATABASE, type Database } from "./database/database.js";
+import { DiscordController } from "./discord/discord.controller.js";
+import { DiscordService } from "./discord/discord.service.js";
 import { HealthController } from "./health.controller.js";
 import { GatewayController } from "./rooms/gateway.controller.js";
 import { LobbyController } from "./rooms/lobby.controller.js";
@@ -27,6 +30,7 @@ export class AppModule {
     config: Config,
     database: Kysely<Database>,
     auth: Auth,
+    audit: AuditService,
   ): DynamicModule {
     return {
       module: AppModule,
@@ -34,6 +38,7 @@ export class AppModule {
         AccountController,
         AddedGamesController,
         AuditController,
+        DiscordController,
         GatewayController,
         HealthController,
         LobbyController,
@@ -46,8 +51,10 @@ export class AppModule {
         { provide: INTERNAL_SECRET, useValue: config.rooms.secret },
         { provide: APP_GUARD, useClass: SessionGuard },
         AddedGamesService,
-        AuditService,
+        { provide: AuditService, useValue: audit },
+        DiscordService,
         LobbyService,
+        ProblemWatch,
         RoomsService,
         RunnerClient,
         SignInMethodsService,

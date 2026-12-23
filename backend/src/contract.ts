@@ -57,15 +57,18 @@ export const AUDIT_KINDS = {
     "room.import",
     "room.change",
     "room.generate",
+    "room.generate-failed",
     "room.cancel",
     "room.start",
     "room.stop",
     "room.restart",
     "room.command",
+    "room.discord",
     "room.back-up",
     "room.restore",
     "room.open",
     "room.delete",
+    "room.crash",
   ],
   players: ["player.add", "player.change", "player.remove"],
   games: [
@@ -76,19 +79,48 @@ export const AUDIT_KINDS = {
     "rom.add",
     "rom.remove",
   ],
+  security: [
+    "sign-in",
+    "sign-in.password",
+    "sign-in.failed",
+    "sign-in.blocked",
+    "password.change",
+    "password.reset",
+    "two-factor.on",
+    "two-factor.off",
+    "two-factor.codes",
+    "passkey.add",
+    "passkey.remove",
+    "requests.blocked",
+  ],
+  website: ["website.start", "website.error"],
 } as const;
 export type AuditKind = keyof typeof AUDIT_KINDS;
 export type AuditAction = (typeof AUDIT_KINDS)[AuditKind][number];
 
-export type AuditActor = "admin" | "player";
+/** What the admin may have to do something about. */
+export const AUDIT_PROBLEMS: readonly AuditAction[] = [
+  "room.generate-failed",
+  "room.crash",
+  "sign-in.failed",
+  "sign-in.blocked",
+  "requests.blocked",
+  "website.error",
+];
+export type AuditFilter = AuditKind | "problems";
+
+/** A visitor is someone who isn't known, such as before signing in. */
+export type AuditActor = "admin" | "player" | "visitor" | "website";
 
 export type AuditEntry = {
   id: number;
-  /** ISO 8601. */
+  /** ISO 8601. The last time, when it happened more than once. */
   createdAt: string;
+  /** How often it happened in a row. */
+  count: number;
   actor: AuditActor;
   action: AuditAction;
-  /** The name of what it was done to. */
+  /** The name of what it was done to, or the address that it came from. */
   target: string;
   detail: string | null;
 };
@@ -125,7 +157,12 @@ export type RoomSettings = {
   releaseMode: ReleaseMode;
   collectMode: ReleaseMode;
   remainingMode: RemainingMode;
+  /** Playing time after which a player gets a free hint. 0 is never. */
+  freeHintMinutes: number;
+  /** Playing time without a check after which they get a hint. 0 is never. */
+  stuckHintMinutes: number;
 };
+export const HINT_MINUTES_MAX: number = 24 * 60;
 
 export type RoomState =
   /** Players add their settings, and there is no game yet. */
@@ -141,10 +178,82 @@ export type RoomState =
 
 export type RoomFile = { name: string; size: number };
 
+/**
+ * What a player has to do to win, in the words of their game. The rooms' own server
+ * also tells it to anyone who is connected, as `GOALS_KEY` in its storage.
+ */
+export type PlayerGoal = {
+  /** Null when no setting of the game chooses it. */
+  goal: string | null;
+  /** Other settings that can belong to it, such as how much it takes. */
+  related: { name: string; value: string }[];
+};
+
+/**
+ * What the rooms' own server tells everyone who is connected, on top of what
+ * Archipelago does. Only the server can change it. See room/activity.py.
+ */
+const ROOM_KEY = "_read_archipelago_hint_";
+/** Has a `PlayerGoal` for each slot. */
+export const GOALS_KEY = `${ROOM_KEY}goals`;
+/** Has the `{ id }` of the room on its website. */
+export const ROOM_ID_KEY = `${ROOM_KEY}room`;
+/** Has a `RoomActivity`, and tells when it changes. */
+export const ACTIVITY_KEY = `${ROOM_KEY}progress`;
+/** Has a `SlotChecks`. */
+export const checksKey = (slot: number): string =>
+  `${ROOM_KEY}checks_${String(slot)}`;
+/** Has a list of `HistoryRow`, oldest first. */
+export const historyKey = (page: number): string =>
+  `${ROOM_KEY}history_${String(page)}`;
+export const HISTORY_PAGE = 1000;
+
+/** Times are in seconds since 1970. */
+export type PlayerActivity = {
+  checked: number;
+  total: number;
+  /** Not when others collected items. Null when there was none yet. */
+  lastCheckAt: number | null;
+  playedSeconds: number;
+  /** Null before the goal, and 0 when it isn't known. */
+  finishedAt: number | null;
+};
+export type RoomActivity = {
+  historyCount: number;
+  /** By slot. */
+  players: Record<string, PlayerActivity>;
+};
+/** The ids of a player's locations. */
+export type SlotChecks = { done: number[]; left: number[] };
+export type HistoryRow = [
+  /** 0 when it isn't known. */
+  time: number,
+  finder: number,
+  receiver: number,
+  item: number,
+  location: number,
+  flags: number,
+  /** 1 when all of a player's items were given out at once. */
+  isAutomatic: number,
+];
+
+/**
+ * GET /api/rooms/:id/reachable. Only for games that were made on this website, as it
+ * makes them again to know their rules.
+ */
+export type ReachableResponse = {
+  /** The locations that are left and can be reached, by slot. Null when unknown. */
+  reachable: Record<string, number[]> | null;
+  /** Whether something newer is on its way. */
+  isUpdating: boolean;
+};
+
 export type RoomPlayer = {
   slot: number;
   name: string;
   game: string;
+  /** Null when the game doesn't tell. */
+  goal: PlayerGoal | null;
   files: RoomFile[];
   /** Whether its settings came from the browser that asks. */
   isOwn: boolean;
@@ -394,6 +503,31 @@ export type RoomChange = {
   name?: string;
   gamesPerPlayer?: number;
   settings?: RoomSettings;
+};
+
+export const ITEM_NAME_MAX = 200;
+/** POST /api/rooms/:id/players/:slot/action */
+export type PlayerAction =
+  | { action: "release" | "collect" | "free-hint" }
+  /** Gives it, or tells where it is. */
+  | { action: "item" | "hint"; item: string };
+/** What the server printed. */
+export type PlayerActionResponse = { answer: string[] };
+
+/** What to tell a Discord channel. */
+export const DISCORD_NEWS = ["goals", "hints", "items"] as const;
+export type DiscordNews = (typeof DISCORD_NEWS)[number];
+/** GET /api/discord. Only for the admin. */
+export type DiscordResponse = {
+  /** The address itself stays on the server, as it lets anyone post there. */
+  isConnected: boolean;
+  news: DiscordNews[];
+};
+/** PUT /api/discord. DELETE disconnects it. */
+export type DiscordChange = {
+  /** Left out to keep the one that is there. */
+  webhook?: string;
+  news: DiscordNews[];
 };
 
 /** POST /api/rooms/:id/state */

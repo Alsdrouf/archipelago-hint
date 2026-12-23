@@ -35,6 +35,7 @@ export const config: Config = {
     secret: "only-for-the-tests-of-this-project!",
     runnerUrl: "http://127.0.0.1:9",
     gatewayHost: "127.0.0.1",
+    gatewayPort: 28000,
     sleepAfterMinutes: 0,
   },
 };

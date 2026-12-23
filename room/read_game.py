@@ -13,6 +13,7 @@ import zipfile
 
 import MultiServer
 import Utils
+from goals import read_goals
 from NetUtils import SlotType
 
 GAME = "/game/game.zip"
@@ -116,6 +117,14 @@ def read_game(address: str) -> dict:
         for slot, info in sorted(slots.items())
         if info.type == SlotType.player
     ]
+    games = {player["slot"]: player["game"] for player in players}
+    try:
+        goals = read_goals(game, games)
+    except Exception as error:  # The game works without knowing them.
+        print(repr(error), file=sys.stderr)
+        goals = {}
+    for player in players:
+        player["goal"] = goals.get(player["slot"])
     options = data.get("server_options", {})
     hint_cost = options.get("hint_cost", 10)
     return {

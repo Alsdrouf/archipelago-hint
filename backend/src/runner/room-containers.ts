@@ -16,6 +16,8 @@ const LOG_LINES = 500;
 /** How a container ends when it, or Docker itself, is stopped. */
 /** The user inside all of the containers. */
 export const CONTAINER_USER = 1000;
+/** What activity.py prints for the website, and not for people. */
+const EVENT = "@event ";
 const NORMAL_EXITS: readonly number[] = [0, 137, 143, 255];
 
 /** A folder of the rooms' volume. */
@@ -168,7 +170,7 @@ export class RoomContainers {
     const container: Docker.Container = await this.docker.createContainer({
       name: this.name(roomId),
       Image: this.config.image,
-      Env: [`ROOM_SETTINGS=${JSON.stringify(settings)}`],
+      Env: [`ROOM_ID=${roomId}`, `ROOM_SETTINGS=${JSON.stringify(settings)}`],
       Labels: {
         [ROOM_LABEL]: roomId,
         [INSTALLATION_LABEL]: this.config.prefix,
@@ -225,13 +227,16 @@ export class RoomContainers {
         const roomId: string | undefined = Labels[ROOM_LABEL];
         if (roomId === undefined) return null;
         if (State === "running") {
-          return { roomId, state: "running" };
+          return { roomId, state: "running", crash: null };
         }
         const state = (await this.inspect(roomId))?.State;
-        return {
-          roomId,
-          state: state && this.isCrash(state) ? "crashed" : "ended",
-        };
+        return state && this.isCrash(state)
+          ? {
+              roomId,
+              state: "crashed",
+              crash: { at: state.FinishedAt, isOutOfMemory: state.OOMKilled },
+            }
+          : { roomId, state: "ended", crash: null };
       }),
     );
     return rooms.filter((room): room is RoomContainer => room !== null);
@@ -250,13 +255,33 @@ export class RoomContainers {
 
   /** The lines after one that was already read, or the last ones. */
   async log(roomId: string, after: string | null): Promise<LogLine[]> {
+    return (await this.readLines(roomId, after, LOG_LINES)).filter(
+      ({ text }: LogLine): boolean => !text.startsWith(EVENT),
+    );
+  }
+
+  /** What happened in the game after a line that was already read, as JSON. */
+  async events(roomId: string, after: string): Promise<LogLine[]> {
+    return (await this.readLines(roomId, after, "all"))
+      .filter(({ text }: LogLine): boolean => text.startsWith(EVENT))
+      .map(({ id, text }: LogLine): LogLine => ({
+        id,
+        text: text.slice(EVENT.length),
+      }));
+  }
+
+  private async readLines(
+    roomId: string,
+    after: string | null,
+    tail: number | "all",
+  ): Promise<LogLine[]> {
     let text: string;
     try {
       const { stdout, stderr } = await this.readLog(this.get(roomId), {
         stdout: true,
         stderr: true,
         timestamps: true,
-        tail: LOG_LINES,
+        ...(tail !== "all" && { tail }),
         // Docker takes seconds with decimals. It repeats the last line.
         ...(after !== null && { since: Math.floor(Date.parse(after) / 1000) }),
       });

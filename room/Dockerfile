@@ -29,13 +29,15 @@ FROM python:3.13-slim AS generator
 WORKDIR /archipelago
 ENV PYTHONUNBUFFERED=1 SKIP_REQUIREMENTS_UPDATE=1 HOME=/tmp \
   PATH=/packages/bin:$PATH
+# Some games go through sets of names. The same seed then makes the same game again.
+ENV PYTHONHASHSEED=0
 COPY --from=packages /packages /packages
 COPY --from=packages /archipelago ./
 COPY generator.py ./
 RUN python -m compileall -q . || true
 # Tries every game, so that players only see the ones that work.
 RUN python generator.py try && rm -rf /tmp/*
-COPY analyze.py ./
+COPY analyze.py reach.py ./
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 1000
 CMD ["python", "generator.py", "generate"]
@@ -51,7 +53,7 @@ COPY --from=source /archipelago/LICENSE /archipelago/MultiServer.py /archipelago
   /archipelago/NetUtils.py /archipelago/Utils.py /archipelago/BaseClasses.py \
   /archipelago/Options.py /archipelago/settings.py ./
 COPY --from=source /archipelago/apmw ./apmw
-COPY serve.py read_game.py ./
+COPY serve.py read_game.py goals.py activity.py ./
 RUN python -m compileall -q .
 # The part of the system that may be written to is in memory.
 ENV HOME=/tmp

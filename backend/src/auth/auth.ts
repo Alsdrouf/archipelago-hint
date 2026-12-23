@@ -4,16 +4,14 @@ import { getMigrations } from "better-auth/db/migration";
 import { twoFactor, username } from "better-auth/plugins";
 import type { Kysely } from "kysely";
 
+import type { AuditService } from "../audit/audit.service.js";
 import type { Config } from "../config.js";
 import { APP_NAME, PASSWORD_MAX, PASSWORD_MIN } from "../contract.js";
 import type { Database } from "../database/database.js";
 import { isOwnOrigin } from "./origin.js";
 import { RECENT_SECONDS } from "./recent.js";
-import {
-  CLIENT_ADDRESS_HEADER,
-  requestRules,
-  SIGN_IN,
-} from "./request-rules.js";
+import { CLIENT_ADDRESS_HEADER, requestRules } from "./request-rules.js";
+import { SIGN_IN } from "./sign-in-log.js";
 
 type AuthPaths = { get: string[]; post: string[] };
 
@@ -47,7 +45,11 @@ export function authPaths({ hasPasskeys }: Config): AuthPaths {
 
 // The type depends on the plugins, so it has to come from the function itself.
 // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types, @typescript-eslint/explicit-function-return-type
-export function createAuth(config: Config, database: Kysely<Database>) {
+export function createAuth(
+  config: Config,
+  database: Kysely<Database>,
+  audit: AuditService,
+) {
   return betterAuth({
     appName: APP_NAME,
     baseURL: config.siteOrigin,
@@ -104,7 +106,7 @@ export function createAuth(config: Config, database: Kysely<Database>) {
       cookiePrefix: "archipelago-hint",
       ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] },
     },
-    hooks: requestRules(database),
+    hooks: requestRules(database, audit),
   });
 }
 

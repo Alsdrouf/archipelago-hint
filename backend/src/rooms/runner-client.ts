@@ -1,6 +1,6 @@
 import type { Readable } from "node:stream";
 
-import { HttpException, Inject, Injectable } from "@nestjs/common";
+import { HttpException, Inject, Injectable, Logger } from "@nestjs/common";
 import * as z from "zod";
 
 import { CONFIG, type Config } from "../config.js";
@@ -9,6 +9,7 @@ import type {
   EntryYaml,
   GameForm,
   LogResponse,
+  ReachableResponse,
   RoomSettings,
 } from "../contract.js";
 import type {
@@ -18,6 +19,7 @@ import type {
   CheckedEntry,
   GameInfo,
   Generation,
+  Problem,
   RoomContainer,
   RoomTarget,
 } from "../runner/protocol.js";
@@ -32,6 +34,10 @@ type Options = { json?: object; file?: Readable };
 /** Asks the runner, which has the containers and files of the rooms. */
 @Injectable()
 export class RunnerClient {
+  private readonly logger: Logger = new Logger("Runner");
+  /** So that it is only written down when it starts. */
+  private isReachable = true;
+
   constructor(@Inject(CONFIG) private readonly config: Config) {}
 
   private async send(
@@ -53,11 +59,16 @@ export class RunnerClient {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch {
+      if (this.isReachable) {
+        this.logger.error("The part that runs the rooms can't be reached.");
+      }
+      this.isReachable = false;
       throw new HttpException(
         "The part of this website that runs the rooms can't be reached.",
         503,
       );
     }
+    this.isReachable = true;
     if (response.ok) return response;
     const body = errorBody.safeParse(
       await response.json().catch((): null => null),
@@ -85,6 +96,11 @@ export class RunnerClient {
 
   list(): Promise<RoomContainer[]> {
     return this.ask("GET", "/rooms");
+  }
+
+  /** What went wrong there since the last time. */
+  takeProblems(): Promise<Problem[]> {
+    return this.ask("POST", "/problems/take");
   }
 
   create(id: string, address: string, game: Readable): Promise<GameInfo> {
@@ -184,6 +200,17 @@ export class RunnerClient {
       "GET",
       `/rooms/${id}/log?after=${encodeURIComponent(after)}`,
     );
+  }
+
+  events(id: string, after: string): Promise<LogResponse> {
+    return this.ask(
+      "GET",
+      `/rooms/${id}/events?after=${encodeURIComponent(after)}`,
+    );
+  }
+
+  reachable(id: string): Promise<ReachableResponse> {
+    return this.ask("GET", `/rooms/${id}/reachable`);
   }
 
   async command(id: string, command: string): Promise<void> {

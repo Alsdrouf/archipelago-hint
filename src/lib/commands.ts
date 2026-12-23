@@ -1,5 +1,7 @@
 import type { Client } from "archipelago.js";
 
+import { getPlayerGoalsStore } from "@/lib/player-goals";
+
 const MAX_SUGGESTIONS: number = 50;
 
 export type NameSource = "items" | "locations";
@@ -11,6 +13,8 @@ type Command = {
   takesText?: boolean;
   /** Which names of the player's own game to suggest after the command. */
   suggests?: NameSource;
+  /** Only the rooms that this website hosts have it. */
+  isOurs?: boolean;
 };
 
 export type Suggestion = {
@@ -42,6 +46,12 @@ const COMMANDS: readonly Command[] = [
   { name: "!remaining", description: "List items you haven't received" },
   { name: "!players", description: "List players" },
   { name: "!status", description: "Show everyone's progress", takesText: true },
+  {
+    name: "!goal",
+    description: "Show what everyone, or one player, has to do to win",
+    takesText: true,
+    isOurs: true,
+  },
   { name: "!alias", description: "Change your display name", takesText: true },
   { name: "!countdown", description: "Start a countdown", takesText: true },
   { name: "!options", description: "Show the server's options" },
@@ -105,8 +115,11 @@ export function getSuggestions(text: string, client: Client): Suggestion[] {
 
   const space: number = text.indexOf(" ");
   if (space === -1) {
-    return COMMANDS.filter((command: Command): boolean =>
-      command.name.startsWith(text.toLowerCase()),
+    const isOurs: boolean = getPlayerGoalsStore(client).getSnapshot() !== null;
+    return COMMANDS.filter(
+      (command: Command): boolean =>
+        command.name.startsWith(text.toLowerCase()) &&
+        (isOurs || !command.isOurs),
     ).map((command: Command): Suggestion => ({
       value: command.takesText ? `${command.name} ` : command.name,
       label: command.name,

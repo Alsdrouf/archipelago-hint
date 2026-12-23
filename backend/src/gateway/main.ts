@@ -37,6 +37,7 @@ const gateway: Gateway = new Gateway({
         key: readFileSync(config.certificate.keyFile),
       })
     : null,
+  isBehindProxy: config.isBehindProxy,
 });
 await gateway.listen(config.port);
 console.log(`The room is on port ${String(config.port)}.`);

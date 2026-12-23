@@ -33,6 +33,8 @@ type SearchedTableProps<T extends Found> = {
   nouns: readonly [string, string];
   placeholder: string;
   minWidth: number;
+  /** How often to look for new ones. */
+  refreshMs?: number;
   /** The row with the names of the columns. */
   head: ReactNode;
   children: (found: T) => ReactNode;
@@ -45,6 +47,7 @@ export function SearchedTable<T extends Found>({
   nouns: [one, several],
   placeholder,
   minWidth,
+  refreshMs,
   head,
   children,
 }: SearchedTableProps<T>): ReactElement {
@@ -64,7 +67,10 @@ export function SearchedTable<T extends Found>({
     page: String(page),
     ...(filter && filterValue !== null && { [filter.name]: filterValue }),
   }).toString();
-  const { data: found, error }: ApiData<T> = useApi<T>(`${path}?${query}`);
+  const { data: found, error }: ApiData<T> = useApi<T>(
+    `${path}?${query}`,
+    refreshMs,
+  );
   const pages: number = found ? Math.ceil(found.total / found.pageSize) : 0;
   // The last one of the last page may be gone.
   if (found && page > Math.max(1, pages)) setPage(Math.max(1, pages));

@@ -24,7 +24,7 @@ const PAGES: readonly PageLink[] = [
   { label: "Games", path: "/games" },
 ];
 const ADMIN_PAGES: readonly PageLink[] = [
-  { label: "Admin log", path: "/admin/log" },
+  { label: "Logs", path: "/admin/log" },
   { label: "Password and passkeys", path: "/admin/sign-in" },
 ];
 
