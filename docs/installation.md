@@ -43,7 +43,8 @@ There are two ways to run it:
 tools. **Take the full stack** if you want to host games for your friends.
 
 You can change later. Browsers keep what they remember as long as the website's address stays
-the same. Without the full stack, the "Room", "Games" and "Admin" buttons aren't there.
+the same. Without the full stack, the "Room" and "Games" buttons and the admin sign-in aren't
+there.
 
 Only the next part is about the website alone. The rest of this page is about the full stack.
 

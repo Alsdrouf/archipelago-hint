@@ -46,8 +46,9 @@ npm run setup
 docker compose up --build
 ```
 
-Then open http://localhost:3000. To host games with the full stack, sign in with "Admin" and the
-`ADMIN_PASSWORD` from the `.env` file that `npm run setup` made.
+Then open http://localhost:3000. To host games with the full stack, sign in with the round
+button at the top right and the `ADMIN_PASSWORD` from the `.env` file that `npm run setup`
+made.
 
 For a real server, see [Installation](docs/installation.md), or
 [let an AI assistant do it with you](docs/installation-with-ai.md).

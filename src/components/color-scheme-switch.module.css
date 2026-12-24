@@ -19,7 +19,7 @@ html[data-mantine-color-scheme="dark"] .thumb {
   );
 }
 
-/* The sun's disc grows and turns blue, its rays fold in, and a shadow moves
+/* The sun's disc grows and takes the accent color, its rays fold in, and a shadow moves
    over it to leave a moon. */
 .icon {
   --icon-transition: 500ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -50,7 +50,7 @@ html[data-mantine-color-scheme="dark"] .thumb {
 }
 
 html[data-mantine-color-scheme="dark"] .icon {
-  color: var(--mantine-color-blue-7);
+  color: var(--mantine-color-accent-7);
 }
 
 html[data-mantine-color-scheme="dark"] .icon .disc {

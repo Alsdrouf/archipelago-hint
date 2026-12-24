@@ -62,3 +62,9 @@ Good to know:
 - Play time only counts while a game is connected, not tools like this one.
 
 See [Host a game](hosting.md) to make such a room.
+
+## Look
+
+The round button at the top right has the switch for dark mode, the color of buttons and
+links, and two decorations that are off at first: boxes that look like glass, and background
+lines that move with the mouse. Your browser remembers what you choose.

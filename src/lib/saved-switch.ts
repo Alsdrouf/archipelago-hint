@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { GLASS_STORAGE } from "@/lib/look";
+
 type SwitchState = { isOn: boolean; setIsOn: (isOn: boolean) => void };
 
 /** A switch that is the same everywhere on the page and stays in this browser. */
@@ -47,4 +49,18 @@ export const usePastLinks: () => SwitchState = createSavedSwitch(
   "archipelago-hint:hint-details",
   "pastLinks",
   true,
+);
+
+/** Whether boxes look like glass. */
+export const useGlass: () => SwitchState = createSavedSwitch(
+  GLASS_STORAGE,
+  "glass",
+  false,
+);
+
+/** Whether the lines behind the page move with the mouse. */
+export const useMovingBackground: () => SwitchState = createSavedSwitch(
+  "archipelago-hint:background",
+  "isMoving",
+  false,
 );

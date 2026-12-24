@@ -1,5 +1,6 @@
 import "@mantine/core/styles.css";
 import "./color-scheme-fade.css";
+import "./glass.css";
 import "./page-background.css";
 
 import { APP_NAME } from "@api/contract";
@@ -13,6 +14,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactElement } from "react";
 
 import { PageLines } from "@/components/page-lines";
+import { ACCENT_STYLES, LOOK_SCRIPT } from "@/lib/look";
 
 import { theme } from "./theme";
 
@@ -43,6 +45,8 @@ export default function RootLayout({
     >
       <head>
         <ColorSchemeScript defaultColorScheme="auto" />
+        <style dangerouslySetInnerHTML={{ __html: ACCENT_STYLES }} />
+        <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
       </head>
       <body>
         <MantineProvider theme={theme} defaultColorScheme="auto">

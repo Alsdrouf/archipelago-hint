@@ -49,7 +49,7 @@ function SunMoonIcon(): ReactElement {
 /**
  * Follows the system until it is used, and is then remembered. The server doesn't know
  * the mode, so the styles take it from the page, where a script sets it before anything
- * is drawn. That way the switch is there from the start, and right.
+ * is drawn.
  */
 export function ColorSchemeSwitch(): ReactElement {
   // Mantine otherwise turns every animation off while the mode changes.
@@ -77,7 +77,7 @@ export function ColorSchemeSwitch(): ReactElement {
   return (
     <Switch
       size="md"
-      aria-label="Dark mode"
+      label="Dark mode"
       checked={isDark}
       onChange={(event: ChangeEvent<HTMLInputElement>): void =>
         change(event.currentTarget.checked ? "dark" : "light")

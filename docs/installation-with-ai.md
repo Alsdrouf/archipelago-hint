@@ -169,7 +169,8 @@ Without Traefik, also check from another computer that the port of the room is o
 nc -vz hints.example.com 28000
 ```
 
-Then ask the user to open the website and sign in with "Admin". They can change the password
+Then ask the user to open the website and sign in with the round button at the
+top right. They can change the password
 and add two-step sign-in or a passkey under "Password and passkeys".
 
 Finish by telling them: the address, where the admin's password is, where games connect, and
@@ -184,7 +185,7 @@ Start with `docker compose $FILES ps --all` and
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `Set it in .env` when starting                  | That setting is missing or empty                                                                           |
 | `port is already allocated`                     | Something else uses it. Set `WEB_PORT` or `ROOM_PORT`                                                      |
-| The page opens, but has no "Room" or "Admin"    | The website can't reach the API. Look at the logs of `api`                                                 |
+| The page opens, but has no "Room" or "Games"    | The website can't reach the API. Look at the logs of `api`                                                 |
 | `password authentication failed` in `api`       | `POSTGRES_PASSWORD` was changed after the first start. Put the old one back                                |
 | Signing in fails although the password is right | `SITE_URL` isn't exactly the address in the browser, or `ADMIN_PASSWORD` was changed after the first start |
 | Traefik answers 404                             | `TRAEFIK_NETWORK`, `TRAEFIK_ENTRYPOINT` or `SITE_DOMAIN` doesn't match                                     |

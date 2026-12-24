@@ -7,7 +7,8 @@ There is one admin, who manages the room and the games. Players don't sign in.
 
 ## Sign in
 
-Use the "Admin" button. The password comes from `ADMIN_PASSWORD` in `.env` when the website
+Use the round button at the top right, then "Admin sign-in".
+The password comes from `ADMIN_PASSWORD` in `.env` when the website
 first starts. Changing it there later changes nothing.
 
 "Password and passkeys" in the admin's menu has:

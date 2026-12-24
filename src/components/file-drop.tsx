@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Text } from "@mantine/core";
+import { Box, Portal, Text } from "@mantine/core";
 import {
   useEffect,
   useEffectEvent,
@@ -48,7 +48,7 @@ function Overlay({
       style={{
         alignItems: "center",
         justifyContent: "center",
-        border: "2px dashed var(--mantine-color-blue-filled)",
+        border: "2px dashed var(--mantine-primary-color-filled)",
         borderRadius: "var(--mantine-radius-md)",
         pointerEvents: "none",
         zIndex: isWholePage ? 150 : 10,
@@ -115,7 +115,12 @@ export function PageDrop({
     };
   }, [isDisabled]);
 
-  return isOver ? <Overlay text={text} isWholePage /> : null;
+  // Boxes of glass keep what is in them, so it can't cover the page from there.
+  return isOver ? (
+    <Portal>
+      <Overlay text={text} isWholePage />
+    </Portal>
+  ) : null;
 }
 
 /** Takes files dropped anywhere on its children. */

@@ -1,0 +1,74 @@
+/* Boxes like panes of glass, which show the lines of the page softly through them. Off
+   until it is turned on in the menu of the top bar, see look.ts. */
+:root {
+  --glass: rgb(255 255 255 / 55%);
+  --glass-border: rgb(255 255 255 / 90%);
+  /* A little light on the edges. */
+  --glass-shadow:
+    inset 0 1px 1px rgb(255 255 255), inset 0 -1px 1px rgb(255 255 255 / 60%),
+    0 0 0 1px rgb(30 50 80 / 9%), 0 8px 28px rgb(30 50 80 / 12%);
+  /* For what lies over other text, which must not be readable through it. */
+  --glass-thick: rgb(255 255 255 / 92%);
+  /* Close to how glass looks, for what hides the text that scrolls under it. */
+  --glass-solid: rgb(250 251 252);
+}
+
+:root[data-mantine-color-scheme="dark"] {
+  --glass: rgb(255 255 255 / 3%);
+  --glass-border: rgb(255 255 255 / 11%);
+  --glass-shadow:
+    inset 0 1px 1px rgb(255 255 255 / 6%),
+    inset 0 -1px 1px rgb(255 255 255 / 3%), 0 8px 28px rgb(0 0 0 / 28%);
+  --glass-thick: rgb(42 42 44 / 92%);
+  --glass-solid: rgb(44 44 45);
+}
+
+/* Not those in another box, which would only get harder to read. */
+:where(:root[data-glass="on"])
+  .mantine-Paper-root[data-with-border]:not(.mantine-Paper-root *) {
+  --paper-radius: 20px;
+  --paper-border-color: var(--glass-border);
+  --paper-shadow: var(--glass-shadow);
+  background: var(--glass);
+  backdrop-filter: blur(3px) saturate(160%);
+}
+
+:where(:root[data-glass="on"]) .mantine-Modal-content,
+:where(:root[data-glass="on"]) .mantine-Popover-dropdown,
+:where(:root[data-glass="on"]) .mantine-Combobox-dropdown,
+:where(:root[data-glass="on"]) .mantine-Menu-dropdown {
+  --popover-border-color: var(--glass-border);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  background-color: var(--glass-thick);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+:where(:root[data-glass="on"]) .mantine-Modal-content {
+  --paper-radius: 20px;
+}
+
+/* The text of a long window scrolls under its title. */
+:where(:root[data-glass="on"]) .mantine-Modal-header {
+  background-color: var(--glass-thick);
+  backdrop-filter: blur(20px);
+}
+
+:where(:root[data-glass="on"])
+  .mantine-Table-thead[data-sticky]
+  .mantine-Table-th {
+  background-color: var(--glass-solid);
+}
+
+/* As before for those who asked their computer for it. */
+@media (prefers-reduced-transparency: reduce) {
+  :where(:root[data-glass="on"])
+    .mantine-Paper-root[data-with-border]:not(.mantine-Paper-root *),
+  :where(:root[data-glass="on"]) .mantine-Modal-content,
+  :where(:root[data-glass="on"]) .mantine-Popover-dropdown,
+  :where(:root[data-glass="on"]) .mantine-Combobox-dropdown,
+  :where(:root[data-glass="on"]) .mantine-Menu-dropdown {
+    background: var(--glass-solid);
+    backdrop-filter: none;
+  }
+}

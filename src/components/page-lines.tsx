@@ -12,13 +12,19 @@ import {
 
 import picture from "@/app/page-lines.svg";
 import type { LinePicture } from "@/lib/moving-lines";
+import { useMovingBackground } from "@/lib/saved-switch";
 
 /**
- * The lines behind the page, which avoid the mouse. Until they can move, and for those
- * who want less motion, the page has them as a picture.
+ * The lines behind the page, which avoid the mouse for those who turn that on. Until they
+ * can move, the page has them as a picture.
  */
 export function PageLines(): ReactElement | null {
   const wantsLessMotion: boolean = useReducedMotion();
+  const { isOn } = useMovingBackground();
+  return isOn && !wantsLessMotion ? <MovingLines /> : null;
+}
+
+function MovingLines(): ReactElement {
   const canvas: RefObject<HTMLCanvasElement | null> =
     useRef<HTMLCanvasElement>(null);
   const [isReady, setIsReady] = useState<boolean>(false);
@@ -38,14 +44,13 @@ export function PageLines(): ReactElement | null {
       setIsReady(true);
     }
     // Only a decoration, so the picture stays when it doesn't work.
-    if (!wantsLessMotion) start().catch((): void => undefined);
+    start().catch((): void => undefined);
     return (): void => {
       controller.abort();
       stop?.();
     };
-  }, [wantsLessMotion]);
+  }, []);
 
-  if (wantsLessMotion) return null;
   return (
     <canvas
       ref={canvas}

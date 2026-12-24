@@ -2,7 +2,7 @@ import { APP_NAME } from "@api/contract";
 import { Container, Group, Paper, Text } from "@mantine/core";
 import { Suspense, type ReactElement } from "react";
 
-import { ColorSchemeSwitch } from "@/components/color-scheme-switch";
+import { SettingsMenu } from "@/components/settings-menu";
 import { SiteMenu } from "@/components/site-menu";
 import { SiteTitle } from "@/components/site-title";
 import { PAGE_WIDTH } from "@/lib/page-width";
@@ -21,7 +21,7 @@ export function TopBar(): ReactElement {
             <Suspense fallback={null}>
               <SiteMenu />
             </Suspense>
-            <ColorSchemeSwitch />
+            <SettingsMenu />
           </Group>
         </Group>
       </Paper>
