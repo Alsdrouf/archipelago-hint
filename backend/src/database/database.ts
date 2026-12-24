@@ -72,6 +72,8 @@ type SlotPasswordTable = {
   slot: number;
   /** See slot-password.ts. */
   hash: string;
+  /** Set by the admin, so it also counts when players can't set their own. */
+  isForced: Generated<boolean>;
 };
 
 /**
@@ -89,6 +91,10 @@ type RoomEntryTable = {
   game: string;
   yaml: string;
   isReady: Generated<boolean>;
+  /** For the slot once there is a game. See slot-password.ts. */
+  passwordHash: string | null;
+  /** Set by the admin, so it also counts when players can't set their own. */
+  isForced: Generated<boolean>;
 };
 
 /** An .apworld file. The runner has the file itself. */

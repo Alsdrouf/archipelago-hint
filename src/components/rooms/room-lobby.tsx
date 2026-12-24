@@ -26,13 +26,23 @@ import { useState, type ChangeEvent, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
 import { NoLoader } from "@/components/part-loader";
+import { SlotPasswordLink } from "@/components/rooms/slot-password-link";
 import { callApi, errorMessage } from "@/lib/api";
 import { playerColor } from "@/lib/player-colors";
+import { saveUnsaved } from "@/lib/unsaved";
 
 const EntryModal = dynamic(
   () =>
     import("@/components/rooms/entry-modal").then(
       ({ EntryModal }) => EntryModal,
+    ),
+  { loading: NoLoader },
+);
+
+const SlotPasswordModal = dynamic(
+  () =>
+    import("@/components/rooms/slot-password").then(
+      ({ SlotPasswordModal }) => SlotPasswordModal,
     ),
   { loading: NoLoader },
 );
@@ -55,6 +65,8 @@ export function RoomLobby({
   /** The one that is changed, or "new". */
   const [editing, setEditing] = useState<LobbyEntry | "new" | null>(null);
   const [removing, setRemoving] = useState<LobbyEntry | null>(null);
+  /** Whose password is being changed. */
+  const [locking, setLocking] = useState<LobbyEntry | null>(null);
   /** Whether to ask about making the game before everyone is ready. */
   const [asking, setAsking] = useState<boolean>(false);
   const [sending, setSending] = useState<boolean>(false);
@@ -92,11 +104,14 @@ export function RoomLobby({
     );
   }
 
-  const generate = (): Promise<unknown> =>
-    callApi("POST", `${path}/generation`, {
+  async function generate(): Promise<void> {
+    // What the admin changed under it without pressing "Save".
+    await saveUnsaved();
+    await callApi("POST", `${path}/generation`, {
       // Only those that the admin was told about.
       body: { notReady: notReady.map(({ id }: LobbyEntry): number => id) },
     });
+  }
 
   return (
     <Paper withBorder p="lg">
@@ -155,6 +170,12 @@ export function RoomLobby({
                               You
                             </Text>
                           )}
+                          <SlotPasswordLink
+                            room={room}
+                            player={entry}
+                            isLocked={isGenerating}
+                            onChange={(): void => setLocking(entry)}
+                          />
                         </Table.Td>
                         <Table.Td>{entry.game}</Table.Td>
                         <Table.Td>
@@ -300,11 +321,24 @@ export function RoomLobby({
       {editing !== null && (
         <EntryModal
           roomId={room.id}
+          slotPasswords={room.slotPasswords}
+          isAdmin={isAdmin}
           entry={editing === "new" ? null : editing}
           // The next ones of the admin are often for others.
           playerName={isAdmin ? "" : (own[0]?.name ?? "")}
           onClose={(): void => setEditing(null)}
           onDone={onChange}
+        />
+      )}
+      {locking !== null && !isGenerating && (
+        <SlotPasswordModal
+          path={`${path}/entries/${String(locking.id)}`}
+          player={locking}
+          isAdmin={isAdmin}
+          onClose={(): void => {
+            setLocking(null);
+            onChange();
+          }}
         />
       )}
       {asking && !isGenerating && (

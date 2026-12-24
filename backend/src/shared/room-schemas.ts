@@ -6,6 +6,8 @@ import {
   RELEASE_MODES,
   REMAINING_MODES,
   ROOM_PASSWORD_MAX,
+  SLOT_PASSWORD_MIN,
+  type SlotPasswordChange,
   type RoomSettings,
 } from "../contract.js";
 
@@ -26,6 +28,18 @@ export const roomSettings: z.ZodType<RoomSettings> = z.strictObject({
   freeHintMinutes: hintMinutes,
   stuckHintMinutes: hintMinutes,
   slotPasswords: z.boolean().default(false),
+});
+
+/** That a player chooses for their slot. */
+export const slotPassword: z.ZodType<string> = z
+  .string()
+  .min(SLOT_PASSWORD_MIN)
+  .max(ROOM_PASSWORD_MAX)
+  .regex(oneLine, "can't have line breaks");
+
+export const slotPasswordBody: z.ZodType<SlotPasswordChange> = z.strictObject({
+  password: slotPassword.nullable(),
+  current: z.string().max(ROOM_PASSWORD_MAX).optional(),
 });
 
 export const commandBody: z.ZodType<{ command: string }> = z.strictObject({

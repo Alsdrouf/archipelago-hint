@@ -27,11 +27,12 @@ import {
 import { useForm, type UseFormReturnType } from "@mantine/form";
 import { useState, type ReactElement } from "react";
 
-import { callApi, errorMessage } from "@/lib/api";
+import { callApi, errorMessage, ShownError } from "@/lib/api";
+import { useUnsaved } from "@/lib/unsaved";
 
 /** Also shown when starting a game. */
 export const SLOT_PASSWORDS_TEXT =
-  "So that nobody else can connect as them. They choose it on this page once the game is made, and enter it in their game in place of the room's password.";
+  "So that nobody else can connect as them. They choose it when they add their game, or later on this page, and enter it in their game in place of the room's password. You can always set one for them yourself.";
 
 type Values = RoomSettings & {
   name: string;
@@ -92,7 +93,8 @@ export function RoomSettingsForm({
     (key: string): boolean => form.isDirty(key),
   );
 
-  async function save(values: Values): Promise<void> {
+  /** Throws when it fails. */
+  async function send(values: Values): Promise<void> {
     const { name, gamesPerPlayer, ...settings }: Values = values;
     const change: RoomChange = {
       name,
@@ -100,18 +102,30 @@ export function RoomSettingsForm({
       // The room only has to restart for these.
       ...(settingsChanged && { settings }),
     };
+    await callApi("PATCH", `/rooms/${room.id}`, { body: change });
+    form.resetDirty(values);
+    onChange();
+  }
+
+  async function save(values: Values): Promise<void> {
     setSending(true);
     setError(null);
     try {
-      await callApi("PATCH", `/rooms/${room.id}`, { body: change });
-      form.resetDirty(values);
-      onChange();
+      await send(values);
     } catch (failure: unknown) {
       setError(errorMessage(failure));
     } finally {
       setSending(false);
     }
   }
+
+  async function saveFirst(): Promise<void> {
+    if (form.validate().hasErrors) {
+      throw new ShownError("Correct the settings of the room first.");
+    }
+    await send(form.getValues());
+  }
+  useUnsaved(form.isDirty() ? saveFirst : null);
 
   return (
     <form

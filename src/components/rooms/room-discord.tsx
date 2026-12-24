@@ -17,7 +17,8 @@ import {
 } from "@mantine/core";
 import { useState, type ChangeEvent, type ReactElement } from "react";
 
-import { callApi, errorMessage } from "@/lib/api";
+import { callApi, errorMessage, ShownError } from "@/lib/api";
+import { useUnsaved } from "@/lib/unsaved";
 import { useApi, type ApiData } from "@/lib/use-api";
 
 const NEWS: { value: DiscordNews; label: string }[] = [
@@ -61,6 +62,24 @@ function DiscordForm({
     return callApi("PUT", "/discord", { body });
   };
 
+  const canSave: boolean = discord.isConnected || webhook.trim() !== "";
+  const isChanged: boolean =
+    webhook.trim() !== "" ||
+    news.length !== discord.news.length ||
+    discord.news.some((one: DiscordNews): boolean => !news.includes(one));
+  async function saveFirst(): Promise<void> {
+    try {
+      await save();
+    } catch (failure: unknown) {
+      throw new ShownError(`Discord: ${errorMessage(failure)}`, {
+        cause: failure,
+      });
+    }
+    setWebhook("");
+    onChange();
+  }
+  useUnsaved(canSave && isChanged ? saveFirst : null);
+
   return (
     <Stack>
       <Text size="sm">
@@ -99,7 +118,7 @@ function DiscordForm({
         )}
         <Button
           loading={sending}
-          disabled={!discord.isConnected && webhook.trim() === ""}
+          disabled={!canSave}
           onClick={(): void => void send(save)}
         >
           {discord.isConnected ? "Save" : "Connect"}

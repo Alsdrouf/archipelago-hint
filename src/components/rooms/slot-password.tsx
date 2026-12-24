@@ -3,7 +3,6 @@
 import {
   ROOM_PASSWORD_MAX,
   SLOT_PASSWORD_MIN,
-  type RoomPlayer,
   type SlotPasswordChange,
   type SlotPasswordResponse,
 } from "@api/contract";
@@ -20,9 +19,11 @@ import {
   useState,
   type ChangeEvent,
   type ReactElement,
+  type ReactNode,
   type SubmitEvent,
 } from "react";
 
+import type { SlotOwner } from "@/components/rooms/slot-password-link";
 import { callApi, errorMessage } from "@/lib/api";
 
 type SlotPasswordFormProps = {
@@ -33,8 +34,12 @@ type SlotPasswordFormProps = {
   sending?: boolean;
   minLength?: number;
   autoComplete: "new-password" | "off";
+  /** More fields, before the password. */
+  children?: ReactNode;
   /** Another button, before the others. */
   extra?: ReactElement | false;
+  /** Whether the other fields are filled in. */
+  isReady?: boolean;
   onSubmit: (password: string) => void;
   onClose: () => void;
 };
@@ -47,12 +52,14 @@ function SlotPasswordForm({
   sending = false,
   minLength = 1,
   autoComplete,
+  children,
   extra,
+  isReady = true,
   onSubmit,
   onClose,
 }: SlotPasswordFormProps): ReactElement {
   const [password, setPassword] = useState<string>("");
-  const isComplete: boolean = password.length >= minLength;
+  const isComplete: boolean = isReady && password.length >= minLength;
   return (
     <form
       onSubmit={(event: SubmitEvent<HTMLFormElement>): void => {
@@ -62,12 +69,13 @@ function SlotPasswordForm({
     >
       <Stack>
         <Text size="sm">{text}</Text>
+        {children}
         <PasswordInput
           label={label}
           value={password}
           maxLength={ROOM_PASSWORD_MAX}
           autoComplete={autoComplete}
-          data-autofocus
+          data-autofocus={children === undefined || undefined}
           disabled={sending}
           onChange={(event: ChangeEvent<HTMLInputElement>): void =>
             setPassword(event.currentTarget.value)
@@ -90,28 +98,37 @@ function SlotPasswordForm({
 
 /** Sets, changes or removes the password of a slot. */
 export function SlotPasswordModal({
-  roomId,
-  player: { slot, name, hasPassword },
+  path,
+  player: { name, hasPassword, isOwn },
+  isAdmin,
   onClose,
 }: {
-  roomId: string;
-  player: RoomPlayer;
+  /** Of the player in the API. */
+  path: string;
+  player: SlotOwner;
+  isAdmin: boolean;
   onClose: () => void;
 }): ReactElement {
   const [sending, setSending] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [current, setCurrent] = useState<string>("");
+  const needsCurrent: boolean = !isOwn && !isAdmin;
+  const isReady: boolean = !needsCurrent || current !== "";
   const [needsRestart, setNeedsRestart] = useState<boolean>(false);
 
-  async function send(change: SlotPasswordChange | null): Promise<void> {
+  async function send(password: string | null): Promise<void> {
+    const change: SlotPasswordChange = {
+      password,
+      ...(needsCurrent && { current }),
+    };
     setSending(true);
     setError(null);
     try {
-      const response = (await callApi(
-        change === null ? "DELETE" : "PUT",
-        `/rooms/${roomId}/players/${String(slot)}/password`,
-        change === null ? {} : { body: change },
-      )) as SlotPasswordResponse;
-      if (response.needsRestart) setNeedsRestart(true);
+      const response = (await callApi("PUT", `${path}/password`, {
+        body: change,
+      })) as SlotPasswordResponse | null;
+      // The lobby has no room to restart, and so no answer.
+      if (response?.needsRestart) setNeedsRestart(true);
       else onClose();
     } catch (failure: unknown) {
       setError(errorMessage(failure));
@@ -133,7 +150,7 @@ export function SlotPasswordModal({
         </Stack>
       ) : (
         <SlotPasswordForm
-          text={`Nobody can then connect as ${name} without it. Enter it in your game where it asks for the password, in place of the room's. Games that are connected now stay connected.`}
+          text={`Nobody can then connect as ${name} without it. ${isOwn || !isAdmin ? "Enter it in your game" : "Tell it to them, as it isn't shown again. They enter it in their game"} where it asks for the password, in place of the room's. Games that are connected now stay connected.`}
           label={`New password, at least ${String(SLOT_PASSWORD_MIN)} characters`}
           button="Save"
           error={error}
@@ -145,16 +162,32 @@ export function SlotPasswordModal({
               <Button
                 variant="light"
                 color="red"
-                disabled={sending}
+                disabled={sending || !isReady}
                 onClick={(): void => void send(null)}
               >
                 Remove
               </Button>
             )
           }
-          onSubmit={(password: string): void => void send({ password })}
+          onSubmit={(password: string): void => void send(password)}
+          isReady={isReady}
           onClose={onClose}
-        />
+        >
+          {needsCurrent ? (
+            <PasswordInput
+              label="Current password"
+              description="Needed as this isn't the browser that added the game. The admin can help if it is forgotten."
+              value={current}
+              maxLength={ROOM_PASSWORD_MAX}
+              autoComplete="off"
+              data-autofocus
+              disabled={sending}
+              onChange={(event: ChangeEvent<HTMLInputElement>): void =>
+                setCurrent(event.currentTarget.value)
+              }
+            />
+          ) : undefined}
+        </SlotPasswordForm>
       )}
     </Modal>
   );

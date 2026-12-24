@@ -412,6 +412,26 @@ const MIGRATIONS: Record<string, Migration> = {
       `.execute(database);
     },
   },
+  "014-entry-password": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      await database.schema
+        .alterTable("roomEntry")
+        .addColumn("passwordHash", "text")
+        .execute();
+    },
+  },
+  "015-forced-password": {
+    up: async (database: Kysely<unknown>): Promise<void> => {
+      for (const table of ["slotPassword", "roomEntry"]) {
+        await database.schema
+          .alterTable(table)
+          .addColumn("isForced", "boolean", (column) =>
+            column.notNull().defaultTo(false),
+          )
+          .execute();
+      }
+    },
+  },
 };
 
 const provider: MigrationProvider = {

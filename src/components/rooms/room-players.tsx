@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useState, type ReactElement } from "react";
 
+import { SlotPasswordLink } from "@/components/rooms/slot-password-link";
 import { NoLoader } from "@/components/part-loader";
 import { PlayerGoalText } from "@/components/player-goal-text";
 import { PlayerActions } from "@/components/rooms/player-actions";
@@ -102,25 +103,11 @@ export function RoomPlayers({
                         You
                       </Text>
                     )}
-                    {player.hasPassword && (
-                      <Text size="xs" c="dimmed">
-                        Has a password
-                      </Text>
-                    )}
-                    {room.slotPasswords &&
-                      (isOwn || room.management !== null) && (
-                        <Anchor
-                          component="button"
-                          type="button"
-                          size="xs"
-                          aria-label={`Password of ${player.name}`}
-                          onClick={(): void => setChanging(player)}
-                        >
-                          {player.hasPassword
-                            ? "Change password"
-                            : "Set a password"}
-                        </Anchor>
-                      )}
+                    <SlotPasswordLink
+                      room={room}
+                      player={player}
+                      onChange={(): void => setChanging(player)}
+                    />
                   </Table.Td>
                   <Table.Td>{player.game}</Table.Td>
                   {hasGoals && (
@@ -176,8 +163,9 @@ export function RoomPlayers({
       </Table.ScrollContainer>
       {changing !== null && (
         <SlotPasswordModal
-          roomId={room.id}
+          path={`/rooms/${room.id}/players/${String(changing.slot)}`}
           player={changing}
+          isAdmin={room.management !== null}
           onClose={(): void => setChanging(null)}
         />
       )}

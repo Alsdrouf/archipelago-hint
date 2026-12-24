@@ -10,15 +10,25 @@ import {
   type OnApplicationShutdown,
   type OnModuleInit,
 } from "@nestjs/common";
-import type { Kysely, Transaction } from "kysely";
+import type { Kysely, Selectable, Transaction } from "kysely";
 
 import type { Viewer } from "../auth/viewer.js";
 import { AddressLimit } from "../shared/address-limit.js";
 import { AuditService } from "../audit/audit.service.js";
-import type { AuditActor, GameChoice } from "../contract.js";
+import type {
+  AuditActor,
+  EntryChange,
+  GameChoice,
+  SlotPasswordChange,
+} from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
 import type { CheckedEntry, GameInfo, Generation } from "../runner/protocol.js";
-import { RoomsService, type Room } from "./rooms.service.js";
+import {
+  requireSlotPasswords,
+  RoomsService,
+  type Room,
+} from "./rooms.service.js";
+import { hashSlotPassword } from "./slot-password.js";
 import { RunnerClient } from "./runner-client.js";
 
 const FOLLOW_MS = 1000;
@@ -32,6 +42,11 @@ const isTemplate = (name: string): boolean => name.includes("{");
 
 const actorOf = ({ isAdmin }: Viewer): AuditActor =>
   isAdmin ? "admin" : "player";
+
+type Entry = Pick<
+  Selectable<Database["roomEntry"]>,
+  "playerId" | "name" | "game" | "yaml" | "passwordHash"
+>;
 
 /** What happens in a room before it has a game. */
 @Injectable()
@@ -143,11 +158,14 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     viewer: Viewer,
     playerId: string,
     id: string,
-    yaml: string,
+    { yaml, password }: EntryChange,
   ): Promise<void> {
-    if ((await this.rooms.find(id)).stage !== "lobby") {
+    const room: Room = await this.rooms.find(id);
+    if (room.stage !== "lobby") {
       throw new ConflictException("The game is already being made.");
     }
+    const passwordHash: string | null =
+      (await this.hashPassword(viewer, room, password)) ?? null;
     const checked: CheckedEntry[] = await this.check(
       viewer,
       playerId,
@@ -187,6 +205,8 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
               ...entry,
               roomId: id,
               playerId,
+              passwordHash,
+              isForced: viewer.isAdmin && passwordHash !== null,
             })),
           )
           .returning(["id", "name", "game"])
@@ -199,16 +219,54 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
         { id: String(entryId), name, roomId: id },
         game,
       );
+      if (passwordHash !== null) {
+        await this.recordPassword(viewer, id, { name, game }, true);
+      }
     }
+  }
+
+  /** Undefined when it stays as it is. */
+  private async hashPassword(
+    viewer: Viewer,
+    { settings }: Room,
+    password: string | null | undefined,
+  ): Promise<string | null | undefined> {
+    if (password === undefined) return undefined;
+    // Also to remove one, as it can be from the admin.
+    requireSlotPasswords(viewer, settings);
+    return password === null ? null : hashSlotPassword(password);
+  }
+
+  private async recordPassword(
+    viewer: Viewer,
+    roomId: string,
+    { name, game }: Pick<CheckedEntry, "name" | "game">,
+    isSet: boolean,
+  ): Promise<void> {
+    await this.audit.record(
+      actorOf(viewer),
+      isSet ? "player.lock" : "player.unlock",
+      { id: null, name, roomId },
+      game,
+    );
   }
 
   async replace(
     viewer: Viewer,
     id: string,
     entryId: number,
-    yaml: string,
+    { yaml, password }: EntryChange,
   ): Promise<void> {
-    const { name: oldName } = await this.findOwnEntry(viewer, id, entryId);
+    const { name: oldName, passwordHash: oldHash } = await this.findOwnEntry(
+      viewer,
+      id,
+      entryId,
+    );
+    const passwordHash: string | null | undefined = await this.hashPassword(
+      viewer,
+      await this.rooms.find(id),
+      password,
+    );
     const [entry, ...others]: CheckedEntry[] = await this.check(
       viewer,
       viewer.playerId,
@@ -229,7 +287,14 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
       this.requireUniqueNames([...rest, entry].map(({ name }) => name));
       await transaction
         .updateTable("roomEntry")
-        .set({ ...entry, isReady: false })
+        .set({
+          ...entry,
+          isReady: false,
+          ...(passwordHash !== undefined && {
+            passwordHash,
+            isForced: viewer.isAdmin && passwordHash !== null,
+          }),
+        })
         .where("id", "=", entryId)
         .execute();
     });
@@ -239,6 +304,54 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
       { id: String(entryId), name: entry.name, roomId: id },
       entry.name === oldName ? entry.game : `Was ${oldName}`,
     );
+    if (passwordHash || (passwordHash === null && oldHash !== null)) {
+      await this.recordPassword(viewer, id, entry, passwordHash !== null);
+    }
+  }
+
+  /** The settings stay as they are, and ready. */
+  async setPassword(
+    viewer: Viewer,
+    id: string,
+    entryId: number,
+    { password, current }: SlotPasswordChange,
+  ): Promise<void> {
+    const room: Room = await this.rooms.find(id);
+    requireSlotPasswords(viewer, room.settings);
+    const entry = await this.findEntry(id, entryId);
+    if (!viewer.isAdmin && entry.playerId !== viewer.playerId) {
+      await this.rooms.requireCurrentPassword(
+        viewer,
+        entry.passwordHash,
+        current,
+      );
+    }
+    const passwordHash: string | null =
+      (await this.hashPassword(viewer, room, password)) ?? null;
+    await this.database.transaction().execute(async (transaction) => {
+      await this.lockLobby(transaction, id);
+      await transaction
+        .updateTable("roomEntry")
+        .set({
+          passwordHash,
+          isForced: viewer.isAdmin && passwordHash !== null,
+        })
+        .where("id", "=", entryId)
+        .execute();
+    });
+    await this.recordPassword(viewer, id, entry, passwordHash !== null);
+  }
+
+  private async findEntry(id: string, entryId: number): Promise<Entry> {
+    await this.rooms.find(id);
+    const entry: Entry | undefined = await this.database
+      .selectFrom("roomEntry")
+      .select(["playerId", "name", "game", "yaml", "passwordHash"])
+      .where("roomId", "=", id)
+      .where("id", "=", entryId)
+      .executeTakeFirst();
+    if (!entry) throw new NotFoundException("These settings no longer exist.");
+    return entry;
   }
 
   /** Everyone has their own ones, and the admin all of them. */
@@ -246,15 +359,8 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
     { isAdmin, playerId }: Viewer,
     id: string,
     entryId: number,
-  ): Promise<{ name: string; game: string; yaml: string }> {
-    await this.rooms.find(id);
-    const entry = await this.database
-      .selectFrom("roomEntry")
-      .select(["playerId", "name", "game", "yaml"])
-      .where("roomId", "=", id)
-      .where("id", "=", entryId)
-      .executeTakeFirst();
-    if (!entry) throw new NotFoundException("These settings no longer exist.");
+  ): Promise<Entry> {
+    const entry: Entry = await this.findEntry(id, entryId);
     if (!isAdmin && entry.playerId !== playerId) {
       throw new ForbiddenException("These are someone else's settings.");
     }
@@ -499,6 +605,24 @@ export class LobbyService implements OnModuleInit, OnApplicationShutdown {
           })),
         )
         .execute();
+      const entries = await transaction
+        .selectFrom("roomEntry")
+        .select(["passwordHash", "isForced"])
+        .where("roomId", "=", id)
+        .orderBy("id")
+        .execute();
+      const passwords = entries.flatMap(
+        ({ passwordHash: hash, isForced }, index) =>
+          hash === null
+            ? []
+            : [{ roomId: id, slot: index + 1, hash, isForced }],
+      );
+      if (passwords.length > 0) {
+        await transaction
+          .insertInto("slotPassword")
+          .values(passwords)
+          .execute();
+      }
     });
   }
 }

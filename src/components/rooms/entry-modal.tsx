@@ -1,7 +1,10 @@
 "use client";
 
 import {
+  ROOM_PASSWORD_MAX,
+  SLOT_PASSWORD_MIN,
   YAML_MAX,
+  type EntryChange,
   type EntryYaml,
   type GameChoice,
   type LobbyEntry,
@@ -9,9 +12,11 @@ import {
 import {
   Alert,
   Button,
+  Checkbox,
   FileButton,
   Group,
   Modal,
+  PasswordInput,
   SegmentedControl,
   Select,
   Stack,
@@ -41,6 +46,9 @@ import { useApi, type ApiData } from "@/lib/use-api";
 
 type EntryModalProps = {
   roomId: string;
+  /** Whether players can protect their slot. The admin always can. */
+  slotPasswords: boolean;
+  isAdmin: boolean;
   /** Null to add a new one. */
   entry: LobbyEntry | null;
   /** The player's name to start with. */
@@ -68,6 +76,8 @@ function describeChoice({
 /** Adds or changes the settings for one game, with a form or as YAML. */
 export function EntryModal({
   roomId,
+  slotPasswords,
+  isAdmin,
   entry,
   playerName,
   onClose,
@@ -88,6 +98,10 @@ export function EntryModal({
   const [loading, setLoading] = useState<boolean>(entry !== null);
   const [sending, setSending] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState<string>("");
+  const [isRemoving, setIsRemoving] = useState<boolean>(false);
+  const canSetPassword: boolean = slotPasswords || isAdmin;
+  const hasPassword: boolean = entry?.hasPassword ?? false;
   const path = `/rooms/${roomId}/entries`;
   const entryId: number | undefined = entry?.id;
 
@@ -155,13 +169,28 @@ export function EntryModal({
       setError("Enter a player name.");
       return;
     }
+    if (
+      canSetPassword &&
+      password !== "" &&
+      password.length < SLOT_PASSWORD_MIN
+    ) {
+      setError(
+        `The password needs at least ${String(SLOT_PASSWORD_MIN)} characters.`,
+      );
+      return;
+    }
+    const change: EntryChange = {
+      yaml,
+      ...(canSetPassword && password !== "" && { password }),
+      ...(canSetPassword && isRemoving && { password: null }),
+    };
     setSending(true);
     setError(null);
     try {
       await callApi(
         entry === null ? "POST" : "PUT",
         entry === null ? path : `${path}/${String(entry.id)}`,
-        { body: { yaml } },
+        { body: change },
       );
       onDone();
       onClose();
@@ -277,6 +306,42 @@ export function EntryModal({
                 setYaml(event.currentTarget.value)
               }
             />
+          )}
+          {canSetPassword && yaml !== "" && (
+            <Stack gap="xs">
+              <PasswordInput
+                label={
+                  hasPassword
+                    ? "New password"
+                    : isAdmin
+                      ? "Password for this slot"
+                      : "Password for your slot"
+                }
+                description={
+                  hasPassword
+                    ? "Leave it empty to keep the one there is."
+                    : `${isAdmin ? "So that nobody else can connect as this player. They enter it in their game" : "So that nobody else can connect as you. Enter it in your game"} in place of the room's password. At least ${String(SLOT_PASSWORD_MIN)} characters, or leave it empty for none.`
+                }
+                value={password}
+                maxLength={ROOM_PASSWORD_MAX}
+                autoComplete="new-password"
+                disabled={sending || isRemoving}
+                onChange={(event: ChangeEvent<HTMLInputElement>): void =>
+                  setPassword(event.currentTarget.value)
+                }
+              />
+              {hasPassword && (
+                <Checkbox
+                  label="Remove the password"
+                  checked={isRemoving}
+                  disabled={sending}
+                  onChange={(event: ChangeEvent<HTMLInputElement>): void => {
+                    setIsRemoving(event.currentTarget.checked);
+                    setPassword("");
+                  }}
+                />
+              )}
+            </Stack>
           )}
           {(error ?? gamesError) !== null && (
             <Alert

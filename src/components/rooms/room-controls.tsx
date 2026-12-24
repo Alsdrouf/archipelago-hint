@@ -101,6 +101,8 @@ export function RoomControls({
         <Tabs
           defaultValue={hasGame ? "console" : "settings"}
           keepMounted={false}
+          // The default mode stops what runs in hidden tabs, also knowing of changes.
+          keepMountedMode="display-none"
         >
           <Tabs.List mb="md">
             {hasGame && <Tabs.Tab value="console">Console</Tabs.Tab>}
@@ -119,7 +121,8 @@ export function RoomControls({
               players={room.players}
             />
           </Tabs.Panel>
-          <Tabs.Panel value="settings">
+          {/* These stay, so that changes aren't lost by looking at another tab. */}
+          <Tabs.Panel value="settings" keepMounted>
             <RoomSettingsForm
               room={room}
               management={management}
@@ -134,7 +137,7 @@ export function RoomControls({
               )}
             />
           </Tabs.Panel>
-          <Tabs.Panel value="discord">
+          <Tabs.Panel value="discord" keepMounted>
             <RoomDiscord />
           </Tabs.Panel>
           <Tabs.Panel value="backups">

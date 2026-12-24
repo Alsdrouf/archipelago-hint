@@ -3,6 +3,8 @@ import type { Readable } from "node:stream";
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -12,6 +14,7 @@ import {
 } from "@nestjs/common";
 import { sql, type Kysely, type Transaction, type Selectable } from "kysely";
 
+import { AddressLimit } from "../shared/address-limit.js";
 import { AuditService } from "../audit/audit.service.js";
 import type { Viewer } from "../auth/viewer.js";
 import { CONFIG, type Config } from "../config.js";
@@ -25,9 +28,11 @@ import type {
   RoomLobby,
   RoomPlayer,
   RoomProgressResponse,
+  RoomSettings,
   RoomState,
   RoomStateChange,
   RoomSummary,
+  SlotPasswordChange,
   SlotPasswordResponse,
 } from "../contract.js";
 import { DATABASE, type Database } from "../database/database.js";
@@ -38,7 +43,7 @@ import type {
 } from "../runner/protocol.js";
 import { newId } from "../shared/id.js";
 import { RoomCommands } from "./room-commands.service.js";
-import { hashSlotPassword } from "./slot-password.js";
+import { hashSlotPassword, isSlotPassword } from "./slot-password.js";
 import { RunnerClient } from "./runner-client.js";
 
 const SLEEP_CHECK_MS = 60_000;
@@ -64,6 +69,9 @@ const NO_GAME: GameInfo = {
   },
 };
 
+const MAX_GUESSES = 10;
+const GUESSES_MS: number = 15 * 60 * 1000;
+
 function toFiles(
   game: GameInfo,
   isWanted: (file: GameInfo["files"][number]) => boolean,
@@ -73,9 +81,26 @@ function toFiles(
     .map(({ name, size }): RoomFile => ({ name, size }));
 }
 
+/** The admin can always set one. */
+export function requireSlotPasswords(
+  { isAdmin }: Viewer,
+  { slotPasswords }: RoomSettings,
+): void {
+  if (!isAdmin && !slotPasswords) {
+    throw new ConflictException(
+      "The admin didn't turn on passwords for players in this room.",
+    );
+  }
+}
+
 @Injectable()
 export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger: Logger = new Logger("Rooms");
+  /** Of the passwords of slots. */
+  private readonly guesses: AddressLimit = new AddressLimit(
+    MAX_GUESSES,
+    GUESSES_MS,
+  );
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -222,6 +247,19 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     return this.runner.progress(id);
   }
 
+  /** Those that count now. */
+  private findSlotPasswords(
+    id: string,
+    { slotPasswords }: RoomSettings,
+  ): Promise<{ slot: number; hash: string }[]> {
+    return this.database
+      .selectFrom("slotPassword")
+      .select(["slot", "hash"])
+      .where("roomId", "=", id)
+      .$if(!slotPasswords, (query) => query.where("isForced", "=", true))
+      .execute();
+  }
+
   private async describe(room: Room, viewer: Viewer): Promise<RoomDetails> {
     const { id, game } = room;
     const [containers, players, entries, passwords] = await Promise.all([
@@ -238,11 +276,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
         .where("roomId", "=", id)
         .orderBy("id")
         .execute(),
-      this.database
-        .selectFrom("slotPassword")
-        .select("slot")
-        .where("roomId", "=", id)
-        .execute(),
+      this.findSlotPasswords(id, room.settings),
     ]);
     const { slotPasswords } = room.settings;
     const settingsOf = (slot: number): number | null => {
@@ -274,9 +308,9 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
             slot === player.slot && playerId === viewer.playerId,
         ),
         settingsId: settingsOf(player.slot),
-        hasPassword:
-          slotPasswords &&
-          passwords.some(({ slot }): boolean => slot === player.slot),
+        hasPassword: passwords.some(
+          ({ slot }): boolean => slot === player.slot,
+        ),
       })),
       management: viewer.isAdmin
         ? {
@@ -297,16 +331,28 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     if (room.stage === "game") return null;
     const entries = await this.database
       .selectFrom("roomEntry")
-      .select(["id", "name", "game", "isReady", "playerId"])
+      .select([
+        "id",
+        "name",
+        "game",
+        "isReady",
+        "playerId",
+        "passwordHash",
+        "isForced",
+      ])
       .where("roomId", "=", room.id)
       .orderBy("id")
       .execute();
     return {
       gamesPerPlayer: room.gamesPerPlayer,
-      entries: entries.map(({ playerId, ...entry }): LobbyEntry => ({
-        ...entry,
-        isOwn: playerId === ownId,
-      })),
+      entries: entries.map(
+        ({ playerId, passwordHash, isForced, ...entry }): LobbyEntry => ({
+          ...entry,
+          isOwn: playerId === ownId,
+          hasPassword:
+            passwordHash !== null && (isForced || room.settings.slotPasswords),
+        }),
+      ),
       problem: room.generation?.problem ?? null,
       log: isAdmin ? (room.generation?.log ?? null) : null,
     };
@@ -368,6 +414,17 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
           "This game was made elsewhere, so the settings of its players aren't here.",
         );
       }
+      // Not those of the entries, as they can have changed since.
+      const passwords = await transaction
+        .selectFrom("slotPassword")
+        .select(["slot", "hash", "isForced"])
+        .where("roomId", "=", id)
+        .execute();
+      // The slots are in the order of the entries.
+      const passwordOf = (
+        index: number,
+      ): { hash: string; isForced: boolean } | undefined =>
+        passwords.find(({ slot }): boolean => slot === index + 1);
       await transaction
         .insertInto("room")
         .values({
@@ -383,7 +440,14 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
         .execute();
       await transaction
         .insertInto("roomEntry")
-        .values(entries.map((entry) => ({ ...entry, roomId: newRoomId })))
+        .values(
+          entries.map((entry, index) => ({
+            ...entry,
+            roomId: newRoomId,
+            passwordHash: passwordOf(index)?.hash ?? null,
+            isForced: passwordOf(index)?.isForced ?? false,
+          })),
+        )
         .execute();
     });
     await this.audit.record(
@@ -566,13 +630,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     { id, settings }: Pick<Room, "id" | "settings">,
     isWaking: boolean,
   ): Promise<RoomTarget> {
-    const passwords = settings.slotPasswords
-      ? await this.database
-          .selectFrom("slotPassword")
-          .select(["slot", "hash"])
-          .where("roomId", "=", id)
-          .execute()
-      : [];
+    const passwords = await this.findSlotPasswords(id, settings);
     const target: RoomTarget = await this.runner.start(
       id,
       settings,
@@ -596,21 +654,39 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
 
   // Playing
 
-  /** Null removes the password. */
+  /** Another browser than the player's has to know the password. */
+  async requireCurrentPassword(
+    { address }: Viewer,
+    hash: string | null,
+    current: string | undefined,
+  ): Promise<void> {
+    if (hash === null || current === undefined) {
+      throw new ForbiddenException("This is someone else's game.");
+    }
+    if (this.guesses.isReached(address)) {
+      throw new HttpException(
+        "Too many tries. Wait some minutes.",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    // Before it is checked, so that many at once count too.
+    this.guesses.count(address);
+    if (!(await isSlotPassword(current, hash))) {
+      throw new ForbiddenException("The current password is wrong.");
+    }
+  }
+
   async setSlotPassword(
-    { isAdmin, playerId }: Viewer,
+    viewer: Viewer,
     id: string,
     slot: number,
-    password: string | null,
+    { password, current }: SlotPasswordChange,
   ): Promise<SlotPasswordResponse> {
+    const { isAdmin, playerId }: Viewer = viewer;
     const { game, settings }: Room = await this.findGame(id);
     const player = game.players.find((one): boolean => one.slot === slot);
     if (!player) throw new NotFoundException("This player doesn't exist.");
-    if (!settings.slotPasswords) {
-      throw new ConflictException(
-        "The admin didn't turn on passwords for players in this room.",
-      );
-    }
+    requireSlotPasswords(viewer, settings);
     const owner = await this.database
       .selectFrom("roomPlayer")
       .select("playerId")
@@ -618,7 +694,10 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
       .where("slot", "=", slot)
       .executeTakeFirst();
     if (!isAdmin && (!owner || owner.playerId !== playerId)) {
-      throw new ForbiddenException("This is someone else's game.");
+      const kept = (await this.findSlotPasswords(id, settings)).find(
+        (one): boolean => one.slot === slot,
+      );
+      await this.requireCurrentPassword(viewer, kept?.hash ?? null, current);
     }
     const hash: string | null =
       password === null ? null : await hashSlotPassword(password);
@@ -631,9 +710,11 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     } else {
       await this.database
         .insertInto("slotPassword")
-        .values({ roomId: id, slot, hash })
+        .values({ roomId: id, slot, hash, isForced: isAdmin })
         .onConflict((conflict) =>
-          conflict.columns(["roomId", "slot"]).doUpdateSet({ hash }),
+          conflict
+            .columns(["roomId", "slot"])
+            .doUpdateSet({ hash, isForced: isAdmin }),
         )
         .execute();
     }

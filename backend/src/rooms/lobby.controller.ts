@@ -21,6 +21,7 @@ import { CurrentViewer, rememberPlayer, type Viewer } from "../auth/viewer.js";
 import { CONFIG, type Config } from "../config.js";
 import {
   YAML_MAX,
+  type EntryChange,
   type EntryYaml,
   type GameChoice,
   type GameForm,
@@ -29,6 +30,7 @@ import {
   type ReadyChange,
 } from "../contract.js";
 import { parse } from "../shared/parse.js";
+import { slotPassword, slotPasswordBody } from "../shared/room-schemas.js";
 import { LobbyService, MAX_ENTRIES } from "./lobby.service.js";
 import { gamesPerPlayer, previousRoom, roomName } from "./room-fields.js";
 import { RoomsService } from "./rooms.service.js";
@@ -40,8 +42,9 @@ const lobbyBody: z.ZodType<NewLobby> = z.strictObject({
   slotPasswords: z.boolean().default(false),
   previous: previousRoom,
 });
-const yamlBody: z.ZodType<EntryYaml> = z.strictObject({
+const entryBody: z.ZodType<EntryChange> = z.strictObject({
   yaml: z.string().min(1).max(YAML_MAX, "is too long"),
+  password: slotPassword.nullable().optional(),
 });
 const readyBody: z.ZodType<ReadyChange> = z.strictObject({
   isReady: z.boolean(),
@@ -91,12 +94,12 @@ export class LobbyController {
     @Param("id") id: string,
     @Body() body: unknown,
   ): Promise<void> {
-    const { yaml } = parse(yamlBody, body);
+    const change: EntryChange = parse(entryBody, body);
     // From now on, only this browser and the admin can change them.
     const playerId: string =
       viewer.playerId ??
       rememberPlayer(response, this.config.siteOrigin.startsWith("https:"));
-    return this.lobby.add(viewer, playerId, id, yaml);
+    return this.lobby.add(viewer, playerId, id, change);
   }
 
   @Public()
@@ -119,7 +122,7 @@ export class LobbyController {
     @Param("entry", ParseIntPipe) entry: number,
     @Body() body: unknown,
   ): Promise<void> {
-    return this.lobby.replace(viewer, id, entry, parse(yamlBody, body).yaml);
+    return this.lobby.replace(viewer, id, entry, parse(entryBody, body));
   }
 
   @Public()
@@ -144,6 +147,23 @@ export class LobbyController {
   ): Promise<void> {
     const { isReady } = parse(readyBody, body);
     return this.lobby.setReady(viewer, id, entry, isReady);
+  }
+
+  @Public()
+  @Put("rooms/:id/entries/:entry/password")
+  @HttpCode(204)
+  lock(
+    @CurrentViewer() viewer: Viewer,
+    @Param("id") id: string,
+    @Param("entry", ParseIntPipe) entry: number,
+    @Body() body: unknown,
+  ): Promise<void> {
+    return this.lobby.setPassword(
+      viewer,
+      id,
+      entry,
+      parse(slotPasswordBody, body),
+    );
   }
 
   @Post("rooms/:id/generation")

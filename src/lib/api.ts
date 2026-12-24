@@ -2,8 +2,11 @@ import type { ErrorResponse } from "@api/contract";
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-/** A request that failed, with a message that can be shown. */
-export class ApiError extends Error {
+/** Its message is for the person who uses the page. */
+export class ShownError extends Error {}
+
+/** A request that failed. */
+export class ApiError extends ShownError {
   constructor(
     message: string,
     /** The HTTP status, or null when the server couldn't be reached. */
@@ -69,7 +72,7 @@ export async function callApi(
 }
 
 export function errorMessage(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Something went wrong.";
+  return error instanceof ShownError ? error.message : "Something went wrong.";
 }
 
 /** Where the admin can download a ROM. */

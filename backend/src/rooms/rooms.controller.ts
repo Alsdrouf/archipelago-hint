@@ -25,8 +25,6 @@ import { Public } from "../auth/session.guard.js";
 import { CurrentViewer, type Viewer } from "../auth/viewer.js";
 import {
   ITEM_NAME_MAX,
-  ROOM_PASSWORD_MAX,
-  SLOT_PASSWORD_MIN,
   type PlayerAction,
   type PlayerActionResponse,
   type ReachableResponse,
@@ -41,12 +39,16 @@ import type {
   RoomReopening,
   RoomStateChange,
   RoomSummary,
-  SlotPasswordChange,
   SlotPasswordResponse,
 } from "../contract.js";
 import { fileName } from "../runner/protocol.js";
 import { parse } from "../shared/parse.js";
-import { commandBody, oneLine, roomSettings } from "../shared/room-schemas.js";
+import {
+  commandBody,
+  oneLine,
+  roomSettings,
+  slotPasswordBody,
+} from "../shared/room-schemas.js";
 import { sendFile } from "../shared/send-file.js";
 import { gamesPerPlayer, previousRoom, roomName } from "./room-fields.js";
 import { getPlayerCommand } from "./player-command.js";
@@ -74,13 +76,6 @@ const playerActionBody: z.ZodType<PlayerAction> = z.discriminatedUnion(
     }),
   ],
 );
-const slotPasswordBody: z.ZodType<SlotPasswordChange> = z.strictObject({
-  password: z
-    .string()
-    .min(SLOT_PASSWORD_MIN)
-    .max(ROOM_PASSWORD_MAX)
-    .regex(oneLine, "can't have line breaks"),
-});
 /** How long the server gets to answer a command. */
 const ANSWER_MS = 500;
 
@@ -243,18 +238,12 @@ export class RoomsController {
     @Param("slot", ParseIntPipe) slot: number,
     @Body() body: unknown,
   ): Promise<SlotPasswordResponse> {
-    const { password } = parse(slotPasswordBody, body);
-    return this.rooms.setSlotPassword(viewer, id, slot, password);
-  }
-
-  @Public()
-  @Delete(":id/players/:slot/password")
-  unlock(
-    @CurrentViewer() viewer: Viewer,
-    @Param("id") id: string,
-    @Param("slot", ParseIntPipe) slot: number,
-  ): Promise<SlotPasswordResponse> {
-    return this.rooms.setSlotPassword(viewer, id, slot, null);
+    return this.rooms.setSlotPassword(
+      viewer,
+      id,
+      slot,
+      parse(slotPasswordBody, body),
+    );
   }
 
   @Public()

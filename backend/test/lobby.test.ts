@@ -284,9 +284,9 @@ await describe("lobbies", () => {
       password: string | null,
     ): Promise<number> => {
       const { status } = await visitor.send(
-        password === null ? "DELETE" : "PUT",
+        "PUT",
         `${path}/players/${String(slot)}/password`,
-        password === null ? undefined : { password },
+        { password },
       );
       return status;
     };
@@ -333,6 +333,175 @@ await describe("lobbies", () => {
     assert.equal(slotHashes.at(-1), null);
     assert.deepEqual(await locked(), [false, false]);
     assert.deepEqual(await start("restart"), {});
+  });
+
+  void test("a password can already be set in the lobby", async () => {
+    const send = async (
+      visitor: Visitor,
+      yaml: string,
+      password?: string | null,
+    ): Promise<number> =>
+      (await visitor.send("POST", `${path}/entries`, { yaml, password }))
+        .status;
+    const change = async (
+      visitor: Visitor,
+      name: string,
+      password: string | null | undefined,
+    ): Promise<number> =>
+      (await visitor.send("PUT", await pathOf(name), { yaml: name, password }))
+        .status;
+    const locked = async (): Promise<boolean[] | undefined> =>
+      (await new Visitor().room()).lobby?.entries.map((one) => one.hasPassword);
+    assert.equal(await send(bob, "B", "not here"), 409);
+
+    const response: Response = await open({ slotPasswords: true });
+    path = `/rooms/${((await response.json()) as { id: string }).id}`;
+    assert.equal(await send(bob, "B", "abc"), 400);
+    assert.equal(await send(bob, "B"), 204);
+    assert.equal(await send(alice, "A", "alice's own"), 204);
+    assert.deepEqual(await locked(), [false, true]);
+    // It stays with other settings, and only its owner can change it.
+    assert.equal(await change(alice, "A", undefined), 204);
+    assert.deepEqual(await locked(), [false, true]);
+    assert.equal(await change(bob, "A", "stolen"), 403);
+    assert.equal(await change(alice, "A", null), 204);
+    assert.deepEqual(await locked(), [false, false]);
+    assert.equal(await change(alice, "A", "alice's own"), 204);
+    assert.ok(!JSON.stringify(await admin.room()).includes("Hash"));
+
+    // Without sending the settings again, so they stay ready.
+    const lock = async (
+      visitor: Visitor,
+      password: string | null,
+      current?: string,
+    ): Promise<number> =>
+      (
+        await visitor.send("PUT", `${await pathOf("A")}/password`, {
+          password,
+          current,
+        })
+      ).status;
+    await ready(alice, "A");
+    assert.equal(await lock(bob, null), 403);
+    assert.equal(await lock(alice, null), 204);
+    assert.deepEqual(await locked(), [false, false]);
+    assert.equal(await lock(alice, "abc"), 400);
+    assert.equal(await lock(alice, "alice's own"), 204);
+    assert.deepEqual(await locked(), [false, true]);
+    assert.equal((await entry("A")).isReady, true);
+    // Another browser of hers has to know it.
+    const phone: Visitor = new Visitor();
+    assert.equal(await lock(phone, "from my phone"), 403);
+    assert.equal(await lock(phone, "from my phone", "a guess"), 403);
+    assert.equal(await lock(phone, "from my phone", "alice's own"), 204);
+    assert.equal(await lock(phone, "again", "alice's own"), 403);
+    // Bob has none yet, so there is nothing to know.
+    const other = `${await pathOf("B")}/password`;
+    const { status: unknown } = await phone.send("PUT", other, {
+      password: "stolen",
+      current: "",
+    });
+    assert.equal(unknown, 403);
+
+    // The slot gets it with the game.
+    await ready(bob, "B");
+    await ready(alice, "A");
+    await generate();
+    generations.set(path.split("/")[2] ?? "", { state: "done", game: GAME });
+    const { players }: RoomDetails = await waitForState("sleeping");
+    assert.deepEqual(
+      players.map(({ hasPassword }): boolean => hasPassword),
+      [false, true],
+    );
+    await admin.send("POST", `${path}/state`, { action: "start" });
+    assert.deepEqual(Object.keys(started.at(-1) ?? {}), ["2"]);
+
+    // Back in the lobby, they are as they were last.
+    const { status } = await bob.send("PUT", `${path}/players/1/password`, {
+      password: "bob's own",
+    });
+    assert.equal(status, 200);
+    const changeSlot = async (
+      visitor: Visitor,
+      password: string | null,
+      current?: string,
+    ): Promise<number> =>
+      (
+        await visitor.send("PUT", `${path}/players/2/password`, {
+          password,
+          current,
+        })
+      ).status;
+    assert.equal(await changeSlot(phone, null), 403);
+    assert.equal(await changeSlot(phone, null, "alice's own"), 403);
+    assert.equal(await changeSlot(phone, "newest", "from my phone"), 200);
+    assert.equal(await changeSlot(alice, null), 200);
+    const back: Response = await admin.send("POST", `${path}/lobby`, {
+      previous: "delete",
+    });
+    assert.equal(back.status, 201);
+    assert.deepEqual(await locked(), [true, false]);
+  });
+
+  void test("the admin can set a password without the option", async () => {
+    await add(bob, "B");
+    await add(alice, "A");
+    const set = async (visitor: Visitor, password: string): Promise<number> =>
+      (await visitor.send("PUT", await pathOf("A"), { yaml: "A", password }))
+        .status;
+    assert.equal(await set(alice, "alice's own"), 409);
+    assert.equal(await set(admin, "from the admin"), 204);
+    // Which they can't undo.
+    const at: string = await pathOf("A");
+    const undo = { yaml: "A", password: null };
+    assert.equal((await alice.send("PUT", at, undo)).status, 409);
+    assert.equal(
+      (await alice.send("PUT", `${at}/password`, { password: null })).status,
+      409,
+    );
+    assert.equal((await entry("A", alice)).hasPassword, true);
+    await ready(alice, "A");
+    await ready(bob, "B");
+    await generate();
+    generations.set(path.split("/")[2] ?? "", { state: "done", game: GAME });
+    await waitForState("sleeping");
+    const slotsAtStart = async (): Promise<string[]> => {
+      await admin.send("POST", `${path}/state`, { action: "restart" });
+      return Object.keys(started.at(-1) ?? {});
+    };
+    assert.deepEqual(await slotsAtStart(), ["2"]);
+    const change = (visitor: Visitor, slot: number): Promise<Response> =>
+      visitor.send("PUT", `${path}/players/${String(slot)}/password`, {
+        password: "another one",
+      });
+    assert.equal((await change(alice, 2)).status, 409);
+    assert.equal((await change(admin, 1)).status, 200);
+    assert.deepEqual(await slotsAtStart(), ["1", "2"]);
+    await admin.send("POST", `${path}/lobby`, { previous: "delete" });
+    const { lobby }: RoomDetails = await admin.room();
+    assert.ok(lobby?.entries.every((one): boolean => one.hasPassword));
+  });
+
+  void test("the password of a slot can't be guessed", async () => {
+    const response: Response = await open({ slotPasswords: true });
+    path = `/rooms/${((await response.json()) as { id: string }).id}`;
+    await alice.send("POST", `${path}/entries`, {
+      yaml: "A",
+      password: "alice's own",
+    });
+    const at = `${await pathOf("A")}/password`;
+    const statuses: number[] = [];
+    for (let tries = 0; tries < 12; tries += 1) {
+      const { status } = await bob.send("PUT", at, {
+        password: null,
+        current: `guess ${String(tries)}`,
+      });
+      statuses.push(status);
+    }
+    assert.equal(statuses.at(-1), 429);
+    // Alice isn't held up by that.
+    const { status } = await alice.send("PUT", at, { password: null });
+    assert.equal(status, 204);
   });
 
   void test("a room without a game can't be started", async () => {

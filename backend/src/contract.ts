@@ -314,10 +314,16 @@ export type RoomPlayer = {
 export const SLOT_PASSWORD_MIN = 4;
 
 /**
- * PUT /api/rooms/:id/players/:slot/password. For whose settings it was made with, and
- * the admin. DELETE removes it.
+ * PUT /api/rooms/:id/players/:slot/password, or in the lobby
+ * /api/rooms/:id/entries/:entry/password. For whose settings
+ * it was made with, the admin, and those who know the current one.
  */
-export type SlotPasswordChange = { password: string };
+export type SlotPasswordChange = {
+  /** Null removes it. */
+  password: string | null;
+  /** The one until now, from another browser than the player's. */
+  current?: string;
+};
 export type SlotPasswordResponse = {
   /** When the room still runs with an older version, which can't check it yet. */
   needsRestart: boolean;
@@ -363,6 +369,8 @@ export type LobbyEntry = {
   isReady: boolean;
   /** Whether it came from the browser that asks. */
   isOwn: boolean;
+  /** Whether only a password of their own will open this slot. */
+  hasPassword: boolean;
 };
 
 export type RoomLobby = {
@@ -390,8 +398,13 @@ export type NewLobby = {
 /** POST /api/rooms/:id/lobby */
 export type RoomReopening = { previous: PreviousRoom };
 
-/** GET /api/rooms/:id/entries/:entry, and the body to add or replace one. */
+/** GET /api/rooms/:id/entries/:entry */
 export type EntryYaml = { yaml: string };
+/** To add or replace one. */
+export type EntryChange = EntryYaml & {
+  /** For the slot. Null removes it, and without it, it stays as it is. */
+  password?: string | null;
+};
 
 /** PUT /api/rooms/:id/entries/:entry/ready */
 export type ReadyChange = { isReady: boolean };
