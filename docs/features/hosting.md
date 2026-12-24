@@ -97,7 +97,8 @@ The admin finds on the page:
 
 - start, stop and restart
 - the server's console, which completes commands and names. Click a player, item or check in it
-  for more, like in the [server feed](room.md)
+  for more, like in the [server feed](room.md). The window with what a hint needs and unlocks
+  works without joining as a player, and players don't see that the admin looks
 - "Manage" next to each player: release, collect, give an item, tell where an item is, or
   give a free hint
 - the settings: name, passwords, hint cost, and the rules for release, collect and remaining

@@ -44,6 +44,7 @@ import type {
   RoomStateChange,
   RoomSummary,
   SlotPasswordResponse,
+  WatchResponse,
 } from "../contract.js";
 import { fileName } from "../runner/protocol.js";
 import { parse } from "../shared/parse.js";
@@ -59,6 +60,7 @@ import { getPlayerCommand } from "./player-command.js";
 import { RoomLockGuard, WithoutRoomPassword } from "./room-lock.guard.js";
 import { RoomsService, type Room } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
+import { createWatchKey } from "./watch-key.js";
 
 const changeBody: z.ZodType<RoomChange> = z.strictObject({
   name: roomName.optional(),
@@ -256,6 +258,23 @@ export class RoomsController {
     await new Promise<void>((done): void => void setTimeout(done, ANSWER_MS));
     const { lines } = await this.runner.log(id, before);
     return { answer: lines.map(({ text }): string => text) };
+  }
+
+  /** For the console, which only has the text that the server prints. */
+  @Post(":id/players/:slot/watch")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  async watch(
+    @Param("id") id: string,
+    @Param("slot", ParseIntPipe) slot: number,
+  ): Promise<WatchResponse> {
+    const { game }: Room = await this.rooms.findGame(id);
+    if (!game.players.some((one): boolean => one.slot === slot)) {
+      throw new NotFoundException("This player doesn't exist.");
+    }
+    const { key, hash } = createWatchKey();
+    const { needsRestart } = await this.runner.allowWatching(id, slot, hash);
+    return { key: needsRestart ? null : key };
   }
 
   @Public()

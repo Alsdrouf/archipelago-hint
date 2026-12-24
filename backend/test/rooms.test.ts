@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import type {
   CurrentRoomResponse,
   RoomDetails,
   RoomSummary,
+  WatchResponse,
 } from "../src/contract.js";
 import {
   GAME,
@@ -13,6 +15,7 @@ import {
   running,
   startRunner,
   stopRunner,
+  watchHashes,
 } from "./fake-runner.js";
 import {
   Visitor,
@@ -181,6 +184,19 @@ await describe("rooms", () => {
       "/release Alice",
       String.raw`/send "Bob" "A\" /exit"`,
     ]);
+  });
+
+  void test("the admin looks at the room without being a player", async () => {
+    const path = (slot: number): string =>
+      `/rooms/${id}/players/${String(slot)}/watch`;
+    assert.equal(await send(player, "POST", path(1)), 401);
+    assert.equal(await send(admin, "POST", path(9)), 404);
+    const { key } = await admin.json<WatchResponse>("POST", path(2));
+    assert.ok(key);
+    const hash: string = createHash("sha256").update(key).digest("hex");
+    assert.match(key, /^watch:[\w-]{43}$/);
+    // The room only gets the hash.
+    assert.equal(watchHashes.pop(), hash);
   });
 
   void test("everyone sees what can be reached", async () => {

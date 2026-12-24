@@ -19,11 +19,14 @@ type FeedDetailsProps = {
 export function HintDetails({
   client,
   hint,
+  self = client.players.self,
   onClose,
 }: {
   client: Client;
   /** The same one each time, as the links are found again when it changes. */
   hint: RoomHint;
+  /** Who looks at it, when that isn't the connected player. */
+  self?: { slot: number };
   onClose: () => void;
 }): ReactElement {
   const room: LinkedHints = useLinkedHints(client);
@@ -35,7 +38,7 @@ export function HintDetails({
       hintId={pickedId ?? hint.id}
       extra={hint}
       room={room}
-      self={client.players.self}
+      self={self}
       onPick={setPickedId}
       onClose={onClose}
     />

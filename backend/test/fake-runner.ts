@@ -117,6 +117,8 @@ export const events: string[] = [];
 /** The passwords of slots that each start got, and those set since. */
 export const started: Record<string, string>[] = [];
 export const slotHashes: (string | null)[] = [];
+/** Of the keys to look at a room. */
+export const watchHashes: string[] = [];
 /** When each of them was first read. */
 const eventTimes: string[] = [];
 /** What was typed in the console. */
@@ -243,6 +245,9 @@ const runner: Server = createServer((request, response): void => {
       answer(204);
     } else if (action === "reachable") {
       answer(200, { reachable: { 1: [5] }, isUpdating: false });
+    } else if (action === "slots" && request.method === "POST") {
+      watchHashes.push((JSON.parse(body) as { hash: string }).hash);
+      answer(200, { needsRestart: false });
     } else if (action === "slots") {
       slotHashes.push((JSON.parse(body) as { hash: string | null }).hash);
       answer(200, { needsRestart: false });

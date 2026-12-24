@@ -62,10 +62,12 @@ COPY --from=source /archipelago/LICENSE /archipelago/MultiServer.py /archipelago
 COPY --from=source /archipelago/apmw ./apmw
 COPY --from=speedups /archipelago/_speedups*.so ./
 COPY serve.py read_game.py goals.py activity.py progress.py reach.py \
-  slot_passwords.py ./
+  slot_passwords.py watching.py ./
 RUN python -m compileall -q .
 # The part of the system that may be written to is in memory.
 ENV HOME=/tmp
+# Tells the runner that watching.py is there.
+ENV CAN_WATCH=1
 USER 1000
 EXPOSE 38281
 CMD ["python", "serve.py"]

@@ -362,6 +362,15 @@ export const GAMES_PER_PLAYER_MAX = 10;
 export const YAML_MAX = 200_000;
 
 /** The settings that a player added for one game. */
+/** Lets the admin look at the room as a player sees it, once and within a minute. */
+export type WatchResponse = {
+  /**
+   * Takes the place of the password. Null when the room runs since before this was
+   * possible, so that it has to restart first.
+   */
+  key: string | null;
+};
+
 export type LobbyEntry = {
   id: number;
   name: string;

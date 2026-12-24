@@ -71,6 +71,7 @@ const generateBody = z.strictObject({
   players: z.array(z.string().max(YAML_MAX)).min(1),
 });
 const slotPasswordBody = z.strictObject({ hash: slotPasswordHash.nullable() });
+const watchBody = z.strictObject({ hash: z.string().regex(/^[0-9a-f]{64}$/) });
 const address = z.string().regex(ADDRESS);
 
 @Controller("rooms")
@@ -303,6 +304,20 @@ export class RunnerController implements OnModuleInit, OnApplicationShutdown {
     return this.inTurn(id, async (): Promise<SlotPasswordResponse> => ({
       needsRestart: !(await this.containers.setSlotPassword(id, slot, hash)),
     }));
+  }
+
+  @Post(":id/slots/:slot/watch")
+  @HttpCode(200)
+  async allowWatching(
+    @Param("id") id: string,
+    @Param("slot", ParseIntPipe) slot: number,
+    @Body() body: unknown,
+  ): Promise<{ needsRestart: boolean }> {
+    const { hash } = parse(watchBody, body);
+    parse(roomId, id);
+    return {
+      needsRestart: !(await this.containers.allowWatching(id, slot, hash)),
+    };
   }
 
   @Get(":id/files/:name")

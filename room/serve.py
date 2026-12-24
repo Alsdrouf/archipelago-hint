@@ -16,6 +16,7 @@ from argparse import Namespace
 import MultiServer
 import slot_passwords
 import Utils
+import watching
 from activity import install
 from goals import describe, read_goals
 from NetUtils import ClientStatus, SlotType
@@ -154,7 +155,7 @@ for processor in (
     processor.commands["goal"] = MultiServer.mark_raw(show_goals)
 
 install(os.environ.get("ROOM_ID", ""), settings)
-slot_passwords.install()
+watching.install(slot_passwords.install)
 
 asyncio.run(
     MultiServer.main(

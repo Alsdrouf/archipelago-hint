@@ -39,6 +39,7 @@ type HintNeedsModalProps = {
   /** The one to show, when it may be neither. */
   extra?: RoomHint;
   room: LinkedHints;
+  /** Slot 0 for the admin, who isn't one of the players. */
   self: { slot: number };
   /** Opens another hint from the small map. */
   onPick: (id: HintId) => void;
@@ -76,6 +77,13 @@ export function HintNeedsModal({
   );
   const isRule = (need: RoomHint): boolean =>
     !!hint && (ruleNeeds[hint.id]?.includes(need.id) ?? false);
+  const isPlayer: boolean = self.slot !== 0;
+  const wantedBy: string | undefined =
+    hint && hint.wantedBy.length > 0
+      ? `Wanted by ${hint.wantedBy
+          .map((player: { name: string }): string => player.name)
+          .join(", ")}`
+      : undefined;
   const rules: RoomHint[] = hint?.needs.filter(isRule) ?? [];
 
   return (
@@ -122,16 +130,13 @@ export function HintNeedsModal({
               from a card&apos;s dot to another card or an empty spot, and drag
               cards to move them.
             </Text>
-            {!hint.found && (
+            {!hint.found && !isPlayer && wantedBy !== undefined && (
+              <Text size="sm">{wantedBy}.</Text>
+            )}
+            {!hint.found && isPlayer && (
               <Checkbox
                 label="Priority for me"
-                description={
-                  hint.wantedBy.length > 0
-                    ? `Wanted by ${hint.wantedBy
-                        .map((player: { name: string }): string => player.name)
-                        .join(", ")}`
-                    : undefined
-                }
+                description={wantedBy}
                 checked={isWantedBy(hint, self.slot)}
                 onChange={(event: ChangeEvent<HTMLInputElement>): void =>
                   room.setPriority(hint, event.currentTarget.checked)
@@ -140,7 +145,8 @@ export function HintNeedsModal({
             )}
             {hint.missing.length > 0 && (
               <Text size="sm">
-                Blocked until you receive{" "}
+                Blocked until{" "}
+                {isPlayer ? "you receive" : `${hint.finder.name} receives`}{" "}
                 {hint.missing.map(
                   (item: string, index: number): ReactElement => (
                     <Fragment key={item}>

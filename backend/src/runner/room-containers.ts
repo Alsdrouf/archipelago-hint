@@ -12,6 +12,8 @@ const INSTALLATION_LABEL = "archipelago-hint.installation";
 const ROOM_PORT = 38281;
 /** Read by slot_passwords.py. */
 const SLOT_PASSWORDS = "SLOT_PASSWORDS";
+/** Set by the image of rooms that have watching.py. */
+const CAN_WATCH = "CAN_WATCH";
 /** Archipelago saves the game first. It normally takes under a second. */
 const STOP_SECONDS = 30;
 const LOG_LINES = 500;
@@ -384,6 +386,19 @@ export class RoomContainers {
     if (!isKnown) return false;
     await this.command(roomId, `/slot_password ${String(slot)} ${hash ?? ""}`);
     return true;
+  }
+
+  /** The same for a key to look at the room. */
+  async allowWatching(
+    roomId: string,
+    slot: number,
+    hash: string,
+  ): Promise<boolean> {
+    const container = await this.inspect(roomId);
+    const isKnown: boolean =
+      container?.Config.Env.includes(`${CAN_WATCH}=1`) ?? false;
+    if (!isKnown) return false;
+    return this.command(roomId, `/watch_key ${String(slot)} ${hash}`);
   }
 
   /** Types a line in the server's console. False when it doesn't run. */

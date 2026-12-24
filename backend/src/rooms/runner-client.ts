@@ -236,6 +236,17 @@ export class RunnerClient {
     });
   }
 
+  /** Lets whoever has the key of this hash look at the room, once. */
+  allowWatching(
+    id: string,
+    slot: number,
+    hash: string,
+  ): Promise<{ needsRestart: boolean }> {
+    return this.ask("POST", `/rooms/${id}/slots/${String(slot)}/watch`, {
+      json: { hash },
+    });
+  }
+
   async command(id: string, command: string): Promise<void> {
     await this.send("POST", `/rooms/${id}/command`, { json: { command } });
   }
