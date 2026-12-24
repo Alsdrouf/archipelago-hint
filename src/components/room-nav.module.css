@@ -1,17 +1,45 @@
+.nav,
+.space {
+  --nav-height: 3.75rem;
+  /* Clear of the line at the bottom of iPhones. */
+  --nav-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* It floats over the page. */
 .nav {
   position: fixed;
-  inset: auto 0 0;
+  inset: auto max(12px, env(safe-area-inset-right)) var(--nav-bottom)
+    max(12px, env(safe-area-inset-left));
   z-index: 100;
   display: flex;
-  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom)
-    env(safe-area-inset-left);
+  max-width: 30rem;
+  height: var(--nav-height);
+  margin-inline: auto;
+  padding: 4px;
   background: var(--mantine-color-body);
-  border-top: 1px solid var(--mantine-color-default-border);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: calc(var(--nav-height) / 2);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+}
+
+/* The blur keeps the text under it from being read through it. */
+:global(:root[data-glass="on"]) .nav {
+  background: var(--glass-bar);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(16px) saturate(180%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :global(:root[data-glass="on"]) .nav {
+    background: var(--glass-solid);
+    backdrop-filter: none;
+  }
 }
 
 /* Leaves room under the page for the bar. */
 .space {
-  height: calc(3.25rem + env(safe-area-inset-bottom));
+  height: calc(var(--nav-height) + var(--nav-bottom));
 }
 
 .button {
@@ -22,13 +50,14 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  height: 3.5rem;
+  border-radius: calc(var(--nav-height) / 2);
   font-size: var(--mantine-font-size-xs);
   color: var(--mantine-color-dimmed);
 }
 
 .button[data-active] {
   font-weight: 600;
+  background: var(--mantine-primary-color-light);
   color: var(--mantine-primary-color-light-color);
 }
 

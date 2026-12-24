@@ -9,6 +9,8 @@
     0 0 0 1px rgb(30 50 80 / 9%), 0 8px 28px rgb(30 50 80 / 12%);
   /* For what lies over other text, which must not be readable through it. */
   --glass-thick: rgb(255 255 255 / 92%);
+  /* For the bar at the bottom of a phone, see room-nav.module.css. */
+  --glass-bar: rgb(255 255 255 / 62%);
   /* Close to how glass looks, for what hides the text that scrolls under it. */
   --glass-solid: rgb(250 251 252);
 }
@@ -20,6 +22,7 @@
     inset 0 1px 1px rgb(255 255 255 / 6%),
     inset 0 -1px 1px rgb(255 255 255 / 3%), 0 8px 28px rgb(0 0 0 / 28%);
   --glass-thick: rgb(42 42 44 / 92%);
+  --glass-bar: rgb(42 42 44 / 62%);
   --glass-solid: rgb(44 44 45);
 }
 

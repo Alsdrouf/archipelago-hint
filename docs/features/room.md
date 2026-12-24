@@ -32,9 +32,9 @@ Browsers only offer it over HTTPS, or on `localhost`.
 
 ## On a phone
 
-There isn't enough space for the whole room at once, so a bar at the bottom switches between
-the players, the feed, the hints and the checks. Items, history and the tracker are under
-"More". Tables become cards, and windows open from the bottom.
+There isn't enough space for the whole room at once, so a floating bar at the bottom switches
+between the players, the feed, the hints and the checks. Items, history and the tracker are
+under "More". Tables become cards, and windows open from the bottom.
 
 ## Players
 

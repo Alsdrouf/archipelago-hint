@@ -127,7 +127,7 @@ export function ServerFeedPanel({
         <Box
           pos="relative"
           flex={1}
-          mih={{ base: "max(240px, 100dvh - 17.5rem)", sm: 360, md: 440 }}
+          mih={{ base: "max(240px, 100dvh - 18.75rem)", sm: 360, md: 440 }}
         >
           <ScrollArea
             pos="absolute"

@@ -108,7 +108,7 @@ export function RoomNav({
             {label}
           </UnstyledButton>
         ))}
-        <Menu position="top-end" width={200}>
+        <Menu position="top-end" width={200} offset={14}>
           <Menu.Target>
             <UnstyledButton
               className={classes["button"] ?? ""}
