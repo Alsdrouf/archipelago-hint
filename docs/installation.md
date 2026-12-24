@@ -112,7 +112,8 @@ steps 3 to 5.
 
 **The reverse proxy** has to pass on the `Host` header, and add the visitor's address to
 `X-Forwarded-For`. That address limits how often someone can try passwords. Caddy and
-Traefik do both by themselves. Without a proxy, visitors can make up an address, so only
+Traefik do both by themselves. With `X-Forwarded-Proto` too, which they also add, the cards
+that Discord shows under links get their picture over HTTPS. Without a proxy, visitors can make up an address, so only
 open the website directly in a network that you trust.
 
 **With Cloudflare** or a similar service in front of the website, set `ROOM_DOMAIN` to a

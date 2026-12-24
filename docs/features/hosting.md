@@ -56,6 +56,14 @@ their own games.
 When nobody is connected for two hours, the room goes to sleep. It wakes up when someone
 connects. When the admin stopped it, only the admin can start it.
 
+### Share the link
+
+Discord and other chats show a card under a link to the website. For the "Room" page, it has
+the room's name, whether it is open, and the number of players and games, but no player
+names. With a room password, it only says that one is needed.
+
+Discord keeps a card for a while, so an older message doesn't follow the game.
+
 ## Passwords
 
 **For the room:** one password that everyone uses, which the admin sets in the settings, in the

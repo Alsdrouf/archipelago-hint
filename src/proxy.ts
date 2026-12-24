@@ -2,7 +2,26 @@ import { connect, type Socket } from "node:net";
 
 import { NextResponse, type NextRequest, type ProxyConfig } from "next/server";
 
-export const config: ProxyConfig = { matcher: "/api/:path*" };
+import { renderLinkPreview } from "@/lib/link-preview";
+
+export const config: ProxyConfig = {
+  matcher: [
+    "/api/:path*",
+    // Programs that show what a link leads to. Everyone else gets the pages directly.
+    // Names with a dot are files, such as the picture they load next.
+    {
+      source: "/((?!api/|_next/|.*\\.).*)",
+      has: [
+        {
+          type: "header",
+          key: "user-agent",
+          value:
+            ".*(?:Discordbot|Twitterbot|Slackbot|facebookexternalhit|WhatsApp|TelegramBot|LinkedInBot|SkypeUriPreview|redditbot|Mastodon|Synapse|Iframely).*",
+        },
+      ],
+    },
+  ],
+};
 
 /** The API is right next to this server, so connecting takes a few milliseconds. */
 const CONNECT_MS = 1000;
@@ -46,6 +65,25 @@ function isApiUp(apiUrl: string): Promise<boolean> {
   return lastCheck.isUp;
 }
 
+async function answerLinkPreview(
+  { headers, nextUrl }: NextRequest,
+  apiUrl: string | undefined,
+): Promise<NextResponse> {
+  // Behind a reverse proxy, only these tell the address that people use.
+  const protocol: string =
+    headers.get("x-forwarded-proto")?.split(",").at(0)?.trim() ?? "http";
+  const host: string = headers.get("host") ?? nextUrl.host;
+  return new NextResponse(
+    await renderLinkPreview(nextUrl.pathname, `${protocol}://${host}`, apiUrl),
+    {
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
+
 /**
  * Passes /api on to the API server, so that browsers only need this website.
  * The address is read when it runs, so one image works everywhere. Without it,
@@ -53,6 +91,9 @@ function isApiUp(apiUrl: string): Promise<boolean> {
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const apiUrl: string | undefined = process.env.API_URL;
+  if (!request.nextUrl.pathname.startsWith("/api/")) {
+    return answerLinkPreview(request, apiUrl);
+  }
   if (!apiUrl) {
     return NextResponse.json(
       { message: "This website doesn't host games." },
