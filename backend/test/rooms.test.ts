@@ -298,6 +298,7 @@ await describe("rooms", () => {
     assert.equal(await send(admin, "DELETE", `/rooms/${current}`), 204);
     assert.deepEqual(await player.json("GET", "/rooms/current"), {
       room: null,
+      isLocked: false,
     });
   });
 });

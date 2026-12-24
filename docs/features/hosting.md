@@ -1,5 +1,8 @@
 # Host a game
 
+> This needs the full stack. See
+> [Website only, or full stack?](../installation.md#website-only-or-full-stack)
+
 The website can host one game at a time, on the "Room" page. Players don't need an account.
 The admin manages the room. See [The admin](admin.md) for signing in.
 
@@ -41,8 +44,16 @@ connects. When the admin stopped it, only the admin can start it.
 
 ## Passwords
 
-**For the room:** one password that everyone uses. The page shows it, so anyone who can open
-the website can read it.
+**For the room:** one password that everyone uses, which the admin sets in the settings, in the
+lobby or later.
+
+- Visitors have to enter it before the "Room" page shows them anything, and then again in
+  their game. The website doesn't even send the room's name before that.
+- The browser remembers that it was entered. When the admin changes it, everyone has to enter
+  the new one.
+- Only the admin can look it up on the page, and gives it to the players.
+- Programs that connect to the room's address still learn which games are in it before they
+  log in, as Archipelago needs that.
 
 **For each player:** normally, anyone who knows the address can connect as any player. To
 prevent that, the admin can turn on "Players can set their own password", when starting the

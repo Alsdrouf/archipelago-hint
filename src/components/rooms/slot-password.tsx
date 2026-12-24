@@ -26,7 +26,7 @@ import {
 import type { SlotOwner } from "@/components/rooms/slot-password-link";
 import { callApi, errorMessage } from "@/lib/api";
 
-type SlotPasswordFormProps = {
+type PasswordFormProps = {
   text: string;
   label: string;
   button: string;
@@ -41,10 +41,11 @@ type SlotPasswordFormProps = {
   /** Whether the other fields are filled in. */
   isReady?: boolean;
   onSubmit: (password: string) => void;
-  onClose: () => void;
+  /** Without it, there is nothing to cancel. */
+  onClose?: () => void;
 };
 
-function SlotPasswordForm({
+export function PasswordForm({
   text,
   label,
   button,
@@ -57,7 +58,7 @@ function SlotPasswordForm({
   isReady = true,
   onSubmit,
   onClose,
-}: SlotPasswordFormProps): ReactElement {
+}: PasswordFormProps): ReactElement {
   const [password, setPassword] = useState<string>("");
   const isComplete: boolean = isReady && password.length >= minLength;
   return (
@@ -84,9 +85,11 @@ function SlotPasswordForm({
         {error !== null && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
           {extra}
-          <Button variant="default" onClick={onClose} disabled={sending}>
-            Cancel
-          </Button>
+          {onClose && (
+            <Button variant="default" onClick={onClose} disabled={sending}>
+              Cancel
+            </Button>
+          )}
           <Button type="submit" loading={sending} disabled={!isComplete}>
             {button}
           </Button>
@@ -149,7 +152,7 @@ export function SlotPasswordModal({
           </Group>
         </Stack>
       ) : (
-        <SlotPasswordForm
+        <PasswordForm
           text={`Nobody can then connect as ${name} without it. ${isOwn || !isAdmin ? "Enter it in your game" : "Tell it to them, as it isn't shown again. They enter it in their game"} where it asks for the password, in place of the room's. Games that are connected now stay connected.`}
           label={`New password, at least ${String(SLOT_PASSWORD_MIN)} characters`}
           button="Save"
@@ -187,26 +190,29 @@ export function SlotPasswordModal({
               }
             />
           ) : undefined}
-        </SlotPasswordForm>
+        </PasswordForm>
       )}
     </Modal>
   );
 }
 
-/** Asks for the password of a slot, to open its hints. */
+/** Asks for the password of a slot or of the room, to open the hints. */
 export function EnterPasswordModal({
   name,
+  text,
   onEnter,
   onClose,
 }: {
   name: string;
+  /** Whose password it is. */
+  text: string;
   onEnter: (password: string) => void;
   onClose: () => void;
 }): ReactElement {
   return (
     <Modal opened onClose={onClose} title={`Open the hints of ${name}`}>
-      <SlotPasswordForm
-        text={`${name} has set a password.`}
+      <PasswordForm
+        text={text}
         label="Password"
         button="Open"
         autoComplete="off"

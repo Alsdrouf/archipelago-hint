@@ -15,6 +15,7 @@ import {
   Query,
   Req,
   Res,
+  UseGuards,
 } from "@nestjs/common";
 import type { Request, Response as ExpressResponse } from "express";
 import * as z from "zod";
@@ -22,9 +23,12 @@ import * as z from "zod";
 import { AuditService } from "../audit/audit.service.js";
 import { hidePasswords } from "../audit/hide-passwords.js";
 import { Public } from "../auth/session.guard.js";
-import { CurrentViewer, type Viewer } from "../auth/viewer.js";
+import { CurrentViewer, rememberRoom, type Viewer } from "../auth/viewer.js";
+import { CONFIG, type Config } from "../config.js";
 import {
   ITEM_NAME_MAX,
+  ROOM_PASSWORD_MAX,
+  type RoomUnlock,
   type PlayerAction,
   type PlayerActionResponse,
   type ReachableResponse,
@@ -52,6 +56,7 @@ import {
 import { sendFile } from "../shared/send-file.js";
 import { gamesPerPlayer, previousRoom, roomName } from "./room-fields.js";
 import { getPlayerCommand } from "./player-command.js";
+import { RoomLockGuard, WithoutRoomPassword } from "./room-lock.guard.js";
 import { RoomsService, type Room } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
 
@@ -76,15 +81,20 @@ const playerActionBody: z.ZodType<PlayerAction> = z.discriminatedUnion(
     }),
   ],
 );
+const unlockBody: z.ZodType<RoomUnlock> = z.strictObject({
+  password: z.string().max(ROOM_PASSWORD_MAX),
+});
 /** How long the server gets to answer a command. */
 const ANSWER_MS = 500;
 
 @Controller("rooms")
+@UseGuards(RoomLockGuard)
 export class RoomsController {
   constructor(
     @Inject(RoomsService) private readonly rooms: RoomsService,
     @Inject(RunnerClient) private readonly runner: RunnerClient,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   @Get()
@@ -112,10 +122,28 @@ export class RoomsController {
   }
 
   @Public()
+  @WithoutRoomPassword()
   @Get("current")
   @Header("Cache-Control", "no-store")
-  async current(@CurrentViewer() viewer: Viewer): Promise<CurrentRoomResponse> {
-    return { room: await this.rooms.current(viewer) };
+  current(@CurrentViewer() viewer: Viewer): Promise<CurrentRoomResponse> {
+    return this.rooms.current(viewer);
+  }
+
+  @Public()
+  @WithoutRoomPassword()
+  @Post("current/unlock")
+  @HttpCode(204)
+  async unlock(
+    @CurrentViewer() viewer: Viewer,
+    @Res({ passthrough: true }) response: ExpressResponse,
+    @Body() body: unknown,
+  ): Promise<void> {
+    const { password } = parse(unlockBody, body);
+    const key: string | null = await this.rooms.unlock(viewer, password);
+    if (key !== null) {
+      const isSecure: boolean = this.config.siteOrigin.startsWith("https:");
+      rememberRoom(response, key, isSecure);
+    }
   }
 
   @Get(":id/details")

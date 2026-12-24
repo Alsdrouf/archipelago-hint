@@ -106,6 +106,13 @@ function Files({
     return <Loader size="sm" aria-label="Loading files" />;
   }
 
+  if (room.data.isLocked) {
+    return (
+      <Text size="sm">
+        Enter the room&apos;s password on the &quot;Room&quot; page to see them.
+      </Text>
+    );
+  }
   const details: RoomDetails | null = room.data.room;
   if (details?.id !== roomId) {
     return (

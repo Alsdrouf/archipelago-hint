@@ -482,6 +482,117 @@ await describe("lobbies", () => {
     assert.ok(lobby?.entries.every((one): boolean => one.hasPassword));
   });
 
+  void test("a room with a password says nothing before it", async () => {
+    const unlock = async (
+      visitor: Visitor,
+      password: string,
+    ): Promise<number> =>
+      (await visitor.send("POST", "/rooms/current/unlock", { password }))
+        .status;
+    const setPassword = async (password: string): Promise<void> => {
+      const { management }: RoomDetails = await admin.room();
+      const { ok }: Response = await admin.send("PATCH", path, {
+        settings: { ...management?.settings, password },
+      });
+      assert.ok(ok);
+    };
+    const LOCKED = { room: null, isLocked: true };
+    const current = (visitor: Visitor): Promise<unknown> =>
+      visitor.json("GET", "/rooms/current");
+    await add(alice, "A");
+    await ready(alice, "A");
+    const at: string = await pathOf("A");
+    await setPassword("for friends");
+
+    // Also for those who were there before.
+    const stranger: Visitor = new Visitor();
+    for (const visitor of [alice, stranger]) {
+      assert.deepEqual(await current(visitor), LOCKED);
+      for (const [method, route, body] of [
+        ["POST", `${path}/entries`, { yaml: "X" }],
+        ["GET", at],
+        ["PUT", at, { yaml: "X" }],
+        ["DELETE", at],
+        ["PUT", `${at}/ready`, { isReady: false }],
+        ["PUT", `${at}/password`, { password: null }],
+        ["PUT", `${path}/players/1/password`, { password: null }],
+        ["GET", `${path}/reachable`],
+        ["GET", `${path}/files/any.zip`],
+      ] as const) {
+        const response: Response = await visitor.send(method, route, body);
+        assert.equal(response.status, 403, `${method} ${route}`);
+        assert.match(await response.text(), /password of the room first/);
+      }
+      assert.equal((await visitor.send("GET", "/games")).status, 200);
+    }
+    assert.equal(await unlock(stranger, "a guess"), 403);
+    assert.deepEqual(await current(stranger), LOCKED);
+
+    // Afterwards it is as before, but for the password itself.
+    assert.equal(await unlock(alice, "for friends"), 204);
+    const room: RoomDetails = await alice.room();
+    assert.equal(room.hasPassword, true);
+    assert.equal(room.lobby?.entries[0]?.isOwn, true);
+    assert.ok(!JSON.stringify(room).includes("for friends"));
+    assert.equal((await alice.send("GET", at)).status, 200);
+    const { management }: RoomDetails = await admin.room();
+    assert.equal(management?.settings.password, "for friends");
+
+    // It goes on with the game, and stops with another password.
+    await generate();
+    generations.set(path.split("/")[2] ?? "", { state: "done", game: GAME });
+    await waitForState("sleeping");
+    assert.equal((await alice.room()).players.length, 2);
+    assert.deepEqual(await current(stranger), LOCKED);
+    await setPassword("another one");
+    assert.deepEqual(await current(alice), LOCKED);
+    await setPassword("");
+    assert.equal((await stranger.room()).hasPassword, false);
+  });
+
+  void test("a room without a password isn't locked", async () => {
+    const stranger: Visitor = new Visitor();
+    const isOpen = async (): Promise<void> => {
+      assert.equal((await stranger.room()).hasPassword, false);
+      const response: Response = await stranger.send(
+        "GET",
+        `${path}/entries/0`,
+      );
+      // Not there, rather than not allowed.
+      assert.equal(response.status, 404);
+    };
+    await isOpen();
+    const { status } = await stranger.send("POST", "/rooms/current/unlock", {
+      password: "",
+    });
+    assert.equal(status, 204);
+    assert.equal(stranger.cookies.size, 0);
+
+    const { management }: RoomDetails = await admin.room();
+    for (const password of ["for friends", ""]) {
+      await admin.send("PATCH", path, {
+        settings: { ...management?.settings, password },
+      });
+    }
+    await isOpen();
+    assert.equal(await add(stranger, "S"), 204);
+  });
+
+  void test("the password of a room can't be guessed", async () => {
+    const { management }: RoomDetails = await admin.room();
+    await admin.send("PATCH", path, {
+      settings: { ...management?.settings, password: "for friends" },
+    });
+    const statuses: number[] = [];
+    for (let tries = 0; tries < 11; tries += 1) {
+      const { status } = await bob.send("POST", "/rooms/current/unlock", {
+        password: `guess ${String(tries)}`,
+      });
+      statuses.push(status);
+    }
+    assert.deepEqual(statuses.slice(-2), [403, 429]);
+  });
+
   void test("the password of a slot can't be guessed", async () => {
     const response: Response = await open({ slotPasswords: true });
     path = `/rooms/${((await response.json()) as { id: string }).id}`;

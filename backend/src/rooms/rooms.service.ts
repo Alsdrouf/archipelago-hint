@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Readable } from "node:stream";
 
 import {
@@ -19,6 +20,7 @@ import { AuditService } from "../audit/audit.service.js";
 import type { Viewer } from "../auth/viewer.js";
 import { CONFIG, type Config } from "../config.js";
 import type {
+  CurrentRoomResponse,
   NewLobby,
   PreviousRoom,
   RoomChange,
@@ -69,6 +71,12 @@ const NO_GAME: GameInfo = {
   },
 };
 
+function isSame(one: string, other: string): boolean {
+  const a: Buffer = Buffer.from(one);
+  const b: Buffer = Buffer.from(other);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 const MAX_GUESSES = 10;
 const GUESSES_MS: number = 15 * 60 * 1000;
 
@@ -96,7 +104,7 @@ export function requireSlotPasswords(
 @Injectable()
 export class RoomsService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger: Logger = new Logger("Rooms");
-  /** Of the passwords of slots. */
+  /** Of the passwords of slots and of the room. */
   private readonly guesses: AddressLimit = new AddressLimit(
     MAX_GUESSES,
     GUESSES_MS,
@@ -227,10 +235,60 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     return container?.state === "crashed" ? "crashed" : "sleeping";
   }
 
-  /** What everyone sees. Null when there is no room. */
-  async current(viewer: Viewer): Promise<RoomDetails | null> {
+  /** What everyone sees, once they entered the password if there is one. */
+  async current(viewer: Viewer): Promise<CurrentRoomResponse> {
     const room: Room | undefined = await this.findCurrent();
-    return room ? this.describe(room, viewer) : null;
+    if (!room) return { room: null, isLocked: false };
+    return this.isLockedFor(room, viewer)
+      ? { room: null, isLocked: true }
+      : { room: await this.describe(room, viewer), isLocked: false };
+  }
+
+  /** Whether this visitor still has to enter the password of the current room. */
+  async isLocked(viewer: Viewer): Promise<boolean> {
+    const room: Room | undefined = await this.findCurrent();
+    return room !== undefined && this.isLockedFor(room, viewer);
+  }
+
+  private isLockedFor(
+    { settings: { password } }: Room,
+    { isAdmin, roomKey }: Viewer,
+  ): boolean {
+    if (isAdmin || password === "") return false;
+    return roomKey === null || !isSame(roomKey, this.roomKey(password));
+  }
+
+  /**
+   * What browsers keep instead of the password. It depends on nothing else, so it
+   * goes on working after "Back to the lobby", and stops with another password.
+   */
+  private roomKey(password: string): string {
+    return createHmac("sha256", this.config.authSecret)
+      .update(`room password:${password}`)
+      .digest("base64url");
+  }
+
+  /** Returns what the browser has to keep. Null when there is no password. */
+  async unlock({ address }: Viewer, password: string): Promise<string | null> {
+    const room: Room | undefined = await this.findCurrent();
+    if (!room) throw new NotFoundException("There is no room right now.");
+    if (room.settings.password === "") return null;
+    this.requireGuess(address);
+    const key: string = this.roomKey(password);
+    if (!isSame(key, this.roomKey(room.settings.password))) {
+      this.guesses.count(address);
+      throw new ForbiddenException("This password is wrong.");
+    }
+    return key;
+  }
+
+  private requireGuess(address: string): void {
+    if (this.guesses.isReached(address)) {
+      throw new HttpException(
+        "Too many tries. Wait some minutes.",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
   }
 
   /** Of any room, for the admin. */
@@ -292,7 +350,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
         room,
         containers.find(({ roomId }): boolean => roomId === id),
       ),
-      password: room.settings.password,
+      hasPassword: room.settings.password !== "",
       slotPasswords,
       lobby: await this.lobby(room, viewer),
       version: game.version,
@@ -663,12 +721,7 @@ export class RoomsService implements OnModuleInit, OnApplicationShutdown {
     if (hash === null || current === undefined) {
       throw new ForbiddenException("This is someone else's game.");
     }
-    if (this.guesses.isReached(address)) {
-      throw new HttpException(
-        "Too many tries. Wait some minutes.",
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
+    this.requireGuess(address);
     // Before it is checked, so that many at once count too.
     this.guesses.count(address);
     if (!(await isSlotPassword(current, hash))) {

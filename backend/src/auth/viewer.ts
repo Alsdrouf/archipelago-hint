@@ -11,34 +11,61 @@ export type Viewer = {
    * the browser keeps, so it doesn't allow anyone to act as them.
    */
   playerId: string | null;
+  /** What its browser got for the password of a room. See RoomsService.unlock. */
+  roomKey: string | null;
   address: string;
 };
 
 const COOKIE = "archipelago-hint.player";
+const ROOM_COOKIE = "archipelago-hint.room";
 const KEEP_MS: number = 400 * 24 * 60 * 60 * 1000;
 const KEY = /^[\w-]{43}$/;
 
 const toId = (key: string): string =>
   createHash("sha256").update(key).digest("base64url");
 
-export function readPlayerId(request: Request): string | null {
+function readKey(request: Request, name: string): string | null {
   const key: string | undefined = request.headers.cookie
     ?.split(/; */)
-    .find((cookie: string): boolean => cookie.startsWith(`${COOKIE}=`))
-    ?.slice(COOKIE.length + 1);
-  return key !== undefined && KEY.test(key) ? toId(key) : null;
+    .find((cookie: string): boolean => cookie.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+  return key !== undefined && KEY.test(key) ? key : null;
 }
 
-/** Lets this browser be recognized later. Returns its new id. */
-export function rememberPlayer(response: Response, isSecure: boolean): string {
-  const key: string = randomBytes(32).toString("base64url");
-  response.cookie(COOKIE, key, {
+export function readPlayerId(request: Request): string | null {
+  const key: string | null = readKey(request, COOKIE);
+  return key === null ? null : toId(key);
+}
+
+export const readRoomKey = (request: Request): string | null =>
+  readKey(request, ROOM_COOKIE);
+
+function keep(
+  response: Response,
+  name: string,
+  key: string,
+  isSecure: boolean,
+): void {
+  response.cookie(name, key, {
     httpOnly: true,
     maxAge: KEEP_MS,
     path: "/",
     sameSite: "lax",
     secure: isSecure,
   });
+}
+
+/** Lets this browser see the room without asking for its password again. */
+export const rememberRoom = (
+  response: Response,
+  key: string,
+  isSecure: boolean,
+): void => keep(response, ROOM_COOKIE, key, isSecure);
+
+/** Lets this browser be recognized later. Returns its new id. */
+export function rememberPlayer(response: Response, isSecure: boolean): string {
+  const key: string = randomBytes(32).toString("base64url");
+  keep(response, COOKIE, key, isSecure);
   return toId(key);
 }
 
@@ -49,6 +76,7 @@ export const CurrentViewer: () => ParameterDecorator = createParamDecorator(
     context.switchToHttp().getRequest<RequestWithViewer>().viewer ?? {
       isAdmin: false,
       playerId: null,
+      roomKey: null,
       address: "",
     },
 );

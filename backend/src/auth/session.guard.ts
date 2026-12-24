@@ -14,7 +14,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import { AUTH, type Auth } from "./auth.js";
 import { isRecent, SIGN_IN_AGAIN } from "./recent.js";
 import { CLIENT_ADDRESS_HEADER } from "./request-rules.js";
-import { readPlayerId, type RequestWithViewer } from "./viewer.js";
+import { readPlayerId, readRoomKey, type RequestWithViewer } from "./viewer.js";
 
 const IS_PUBLIC = "isPublic";
 const NEEDS_RECENT = "needsRecentSignIn";
@@ -57,6 +57,7 @@ export class SessionGuard implements CanActivate {
     request.viewer = {
       isAdmin: session !== null,
       playerId: readPlayerId(request),
+      roomKey: readRoomKey(request),
       address: request.header(CLIENT_ADDRESS_HEADER) ?? "",
     };
     if (this.has(IS_PUBLIC, context)) return true;

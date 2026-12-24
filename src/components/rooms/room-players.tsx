@@ -13,6 +13,7 @@ import { PlayerActions } from "@/components/rooms/player-actions";
 import { RoomFiles } from "@/components/rooms/room-files";
 import { DEFAULT_TAB } from "@/lib/room-paths";
 import { playerColor } from "@/lib/player-colors";
+import { useRoomPassword } from "@/lib/room-password";
 import { openRoom } from "@/lib/saved-connection";
 import { closeSession } from "@/lib/session-store";
 
@@ -56,6 +57,11 @@ export function RoomPlayers({
   const [changing, setChanging] = useState<RoomPlayer | null>(null);
   /** Whose password is needed to go on. */
   const [locked, setLocked] = useState<RoomPlayer | null>(null);
+  const { password: entered } = useRoomPassword();
+  /** Empty when there is none. Null when this visitor has to enter it. */
+  const roomPassword: string | null = room.hasPassword
+    ? (room.management?.settings.password ?? entered)
+    : "";
   function open({ name }: RoomPlayer, password: string): void {
     // One connection at a time, and this can be another player.
     closeSession();
@@ -146,9 +152,9 @@ export function RoomPlayers({
                         aria-label={`Open the hints of ${player.name}`}
                         disabled={room.state === "stopped"}
                         onClick={(): void =>
-                          player.hasPassword
+                          player.hasPassword || roomPassword === null
                             ? setLocked(player)
-                            : open(player, room.password)
+                            : open(player, roomPassword)
                         }
                       >
                         Open hints
@@ -172,6 +178,11 @@ export function RoomPlayers({
       {locked !== null && (
         <EnterPasswordModal
           name={locked.name}
+          text={
+            locked.hasPassword
+              ? `${locked.name} has a password of their own.`
+              : "Enter the password of the room again."
+          }
           onEnter={(password: string): void => open(locked, password)}
           onClose={(): void => setLocked(null)}
         />

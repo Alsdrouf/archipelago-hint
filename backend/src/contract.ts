@@ -579,15 +579,24 @@ export type Rom = {
   isPresent: boolean;
 };
 
-/** GET /api/rooms/current. Null when there is none. */
-export type CurrentRoomResponse = { room: RoomDetails | null };
+/** GET /api/rooms/current */
+export type CurrentRoomResponse = {
+  /** Null when there is none, or it is locked. */
+  room: RoomDetails | null;
+  /** Whether there is one, but this browser has to enter its password first. */
+  isLocked: boolean;
+};
+
+/** POST /api/rooms/current/unlock, with the password of the room. */
+export type RoomUnlock = { password: string };
 
 /** GET /api/rooms/:id/details gives the admin those of any room. */
 export type RoomDetails = {
   id: string;
   name: string;
   state: RoomState;
-  password: string;
+  /** What it is, is only in the settings for the admin. */
+  hasPassword: boolean;
   /** Whether players can set a password for their slot. */
   slotPasswords: boolean;
   /** Null once there is a game. */

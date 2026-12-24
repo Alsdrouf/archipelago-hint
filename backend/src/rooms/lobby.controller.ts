@@ -12,6 +12,7 @@ import {
   Put,
   Query,
   Res,
+  UseGuards,
 } from "@nestjs/common";
 import type { Response } from "express";
 import * as z from "zod";
@@ -32,6 +33,7 @@ import {
 import { parse } from "../shared/parse.js";
 import { slotPassword, slotPasswordBody } from "../shared/room-schemas.js";
 import { LobbyService, MAX_ENTRIES } from "./lobby.service.js";
+import { RoomLockGuard, WithoutRoomPassword } from "./room-lock.guard.js";
 import { gamesPerPlayer, previousRoom, roomName } from "./room-fields.js";
 import { RoomsService } from "./rooms.service.js";
 import { RunnerClient } from "./runner-client.js";
@@ -54,6 +56,7 @@ const generationBody: z.ZodType<NewGeneration> = z.strictObject({
 });
 
 @Controller()
+@UseGuards(RoomLockGuard)
 export class LobbyController {
   constructor(
     @Inject(CONFIG) private readonly config: Config,
@@ -63,18 +66,21 @@ export class LobbyController {
   ) {}
 
   @Public()
+  @WithoutRoomPassword()
   @Get("games")
   games(): Promise<GameChoice[]> {
     return this.lobby.listGames();
   }
 
   @Public()
+  @WithoutRoomPassword()
   @Get("games/template")
   template(@Query("name") name: string): Promise<EntryYaml> {
     return this.runner.template(parse(z.string(), name));
   }
 
   @Public()
+  @WithoutRoomPassword()
   @Get("games/form")
   form(@Query("name") name: string): Promise<GameForm> {
     return this.runner.form(parse(z.string(), name));

@@ -33,6 +33,14 @@ const CreateRoomModal = dynamic(
   { loading: NoLoader },
 );
 
+const LockedRoom = dynamic(
+  () =>
+    import("@/components/rooms/locked-room").then(
+      ({ LockedRoom }) => LockedRoom,
+    ),
+  { loading: NoLoader },
+);
+
 const REFRESH_MS = 3000;
 
 function Labeled({
@@ -63,9 +71,18 @@ function Game({ room }: { room: RoomDetails }): ReactElement | null {
           <Labeled label="Address for your game">
             <CopyText value={`${address.domain}:${String(address.port)}`} />
           </Labeled>
-          {room.password !== "" && (
+          {room.hasPassword && (
             <Labeled label="Password">
-              <CopyText value={room.password} />
+              {room.management === null ? (
+                <Text>The one that you entered here</Text>
+              ) : (
+                <>
+                  <CopyText value={room.management.settings.password} />
+                  <Text size="xs" c="dimmed">
+                    Only you see it here. Send it to your players.
+                  </Text>
+                </>
+              )}
             </Labeled>
           )}
           <Labeled label="Archipelago version">
@@ -111,7 +128,8 @@ function CurrentRoom(): ReactElement {
           </Group>
         </Paper>
       )}
-      {data !== null && room === null && (
+      {data?.isLocked === true && <LockedRoom onUnlock={reload} />}
+      {data !== null && room === null && !data.isLocked && (
         <Paper withBorder p="lg">
           <Text size="sm" c="dimmed" py="xl" ta="center">
             There is no game right now.

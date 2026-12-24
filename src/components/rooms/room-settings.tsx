@@ -150,7 +150,7 @@ export function RoomSettingsForm({
         <TextInput
           {...form.getInputProps("password")}
           label="Password"
-          description="Players enter it in their game. Empty for none. This page shows it."
+          description="Players enter it to see this page and in their game. Empty for none. Only you can see it, so tell them."
           maxLength={ROOM_PASSWORD_MAX}
           autoComplete="off"
           spellCheck={false}
