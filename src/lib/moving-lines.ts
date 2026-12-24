@@ -1,8 +1,7 @@
 /**
  * The lines of the page's background, which move out of the way of the mouse. Each is
  * a row of points that are pushed away, and pulled back to their place and towards the
- * points next to them. Lines that come too close to each other push each other too.
- * On top of that, all of them sway on the waves that the mouse makes.
+ * points next to them. On top of that, all of them sway on the waves that the mouse makes.
  */
 
 import { FRAME_SECONDS_MAX, watchPage, type Place } from "./page-canvas";
@@ -15,11 +14,6 @@ const PUSH = 10000;
 const PULL = 55;
 /** How much a point follows the ones next to it. */
 const STIFFNESS = 900;
-/** How close lines get before they push each other, in pixels, and how hard they do. */
-const GAP = 20;
-const COLLISION = 400;
-/** How much of their speed towards each other they lose then. */
-const FRICTION = 6;
 /** How fast it calms down. Lower than about 15 swings a little. */
 const DAMPING = 9;
 /** How fast the push follows the mouse. */
@@ -112,8 +106,6 @@ type Group = {
   isAway: boolean;
   /** Whether waves carry it. */
   isCarried: boolean;
-  /** Whether another line pushes it. */
-  isPushed: boolean;
 };
 
 const joinBoxes = (a: Box | null, b: Box): Box =>
@@ -152,21 +144,6 @@ class Lines {
   /** The points next to it, or itself where a line ends. */
   private readonly before: Int32Array;
   private readonly after: Int32Array;
-  /** Which line and which group each point is of. */
-  private readonly rowOf: Int32Array;
-  private readonly groupOf: Int32Array;
-  /**
-   * The points by where they are now, in squares as large as the gap, so that the ones
-   * nearby are quick to find. Each square has its first point, which has the next one.
-   */
-  private readonly columns: number;
-  private readonly squares: Int32Array;
-  private readonly squareOf: Int32Array;
-  private readonly nextIn: Int32Array;
-  private readonly previousIn: Int32Array;
-  /** What the lines nearby do to the point that is looked at. */
-  private readonly contact = { x: 0, y: 0 };
-
   constructor(picture: LinePicture, width: number, height: number) {
     const rows: (Row & { layer: number })[] = [];
     for (let top = 0; top < height; top += picture.height) {
@@ -198,20 +175,11 @@ class Lines {
     this.forceY = new Float32Array(count);
     this.before = new Int32Array(count);
     this.after = new Int32Array(count);
-    this.rowOf = new Int32Array(count);
-    this.groupOf = new Int32Array(count);
-    // The picture goes on past the page.
-    this.columns = Math.ceil((width + picture.width) / GAP) + 1;
-    const lines = Math.ceil((height + picture.height) / GAP) + 1;
-    this.squares = new Int32Array(this.columns * lines).fill(-1);
-    this.squareOf = new Int32Array(count).fill(-1);
-    this.nextIn = new Int32Array(count).fill(-1);
-    this.previousIn = new Int32Array(count).fill(-1);
     let first = 0;
     /** The ends of lines, by where they are. */
     const ends = new Map<string, number>();
-    for (const [index, row] of rows.entries()) {
-      this.addRow(row, first, index);
+    for (const row of rows) {
+      this.addRow(row, first);
       const last = first + row.points.length - 1;
       if (!row.isClosed) {
         this.joinEnd(ends, first);
@@ -224,15 +192,12 @@ class Lines {
   private addRow(
     { points, isClosed, layer }: Row & { layer: number },
     first: number,
-    row: number,
   ): void {
     const last = first + points.length - 1;
     points.forEach(([x, y]: Point, index: number): void => {
       const at = first + index;
       this.homeX[at] = x;
       this.homeY[at] = y;
-      this.rowOf[at] = row;
-      this.putInSquare(at);
       this.before[at] = at > first ? at - 1 : isClosed ? last : at;
       this.after[at] = at < last ? at + 1 : isClosed ? first : at;
     });
@@ -242,7 +207,6 @@ class Lines {
       let box: Box | null = null;
       for (let at = start; at < end; at += 1) {
         box = joinBoxes(box, this.homeBox(at));
-        this.groupOf[at] = this.groups.length;
       }
       if (next >= 0) box = joinBoxes(box, this.homeBox(next));
       if (box) {
@@ -254,7 +218,6 @@ class Lines {
           box,
           isMoving: false,
           isAway: false,
-          isPushed: false,
           isCarried: false,
         });
       }
@@ -289,80 +252,6 @@ class Lines {
     return { left: x, top: y, right: x, bottom: y };
   }
 
-  private squareAt(x: number, y: number): number {
-    const lines = this.squares.length / this.columns;
-    const column = Math.min(Math.max(Math.floor(x / GAP), 0), this.columns - 1);
-    const line = Math.min(Math.max(Math.floor(y / GAP), 0), lines - 1);
-    return line * this.columns + column;
-  }
-
-  /** After a point has moved. */
-  private putInSquare(at: number): void {
-    const { squares, squareOf, nextIn, previousIn } = this;
-    const square = this.squareAt(
-      (this.homeX[at] ?? 0) + (this.moveX[at] ?? 0),
-      (this.homeY[at] ?? 0) + (this.moveY[at] ?? 0),
-    );
-    const old = squareOf[at] ?? -1;
-    if (square === old) return;
-    if (old >= 0) {
-      const next = nextIn[at] ?? -1;
-      const previous = previousIn[at] ?? -1;
-      if (next >= 0) previousIn[next] = previous;
-      if (previous >= 0) nextIn[previous] = next;
-      else squares[old] = next;
-    }
-    const first = squares[square] ?? -1;
-    if (first >= 0) previousIn[first] = at;
-    nextIn[at] = first;
-    previousIn[at] = -1;
-    squares[square] = at;
-    squareOf[at] = square;
-  }
-
-  /** Adds up how the lines nearby push a point, and wakes them, as it pushes them too. */
-  private findContact(at: number): void {
-    const { homeX, homeY, moveX, moveY, rowOf, contact, columns } = this;
-    const { speedX, speedY } = this;
-    contact.x = 0;
-    contact.y = 0;
-    const hx = homeX[at] ?? 0;
-    const hy = homeY[at] ?? 0;
-    const mx = moveX[at] ?? 0;
-    const my = moveY[at] ?? 0;
-    const middle = this.squareOf[at] ?? 0;
-    for (let line = -columns; line <= columns; line += columns) {
-      for (let square = middle + line - 1; square <= middle + line + 1;) {
-        let other = this.squares[square] ?? -1;
-        square += 1;
-        for (; other >= 0; other = this.nextIn[other] ?? -1) {
-          const ax = hx - (homeX[other] ?? 0);
-          const ay = hy - (homeY[other] ?? 0);
-          const dx = ax + mx - (moveX[other] ?? 0);
-          const dy = ay + my - (moveY[other] ?? 0);
-          // Math.hypot is too slow for this many.
-          const squared = dx * dx + dy * dy;
-          if (squared >= GAP * GAP) continue;
-          const distance = Math.sqrt(squared);
-          const usual = Math.sqrt(ax * ax + ay * ay);
-          // Its own line bends, but its far parts are in the way too.
-          if (rowOf[other] === rowOf[at] && usual < GAP * 2) continue;
-          // Lines that are always closer than the gap may stay so.
-          const missing = Math.min(GAP, usual) - distance;
-          if (missing <= 0 || distance < 0.01) continue;
-          const push = (COLLISION * missing) / distance;
-          const ux = (speedX[at] ?? 0) - (speedX[other] ?? 0);
-          const uy = (speedY[at] ?? 0) - (speedY[other] ?? 0);
-          const lost = (FRICTION * (ux * dx + uy * dy)) / (distance * distance);
-          contact.x += (push - lost) * dx;
-          contact.y += (push - lost) * dy;
-          const group = this.groups[this.groupOf[other] ?? -1];
-          if (group) group.isPushed = true;
-        }
-      }
-    }
-  }
-
   /** Moves the points near the mouse for a moment. Returns whether any moves. */
   step(x: number, y: number, strength: number): boolean {
     const near: Box = {
@@ -373,15 +262,10 @@ class Lines {
     };
     const active: Group[] = this.groups.filter(
       (group: Group): boolean =>
-        group.isAway ||
-        group.isPushed ||
-        (strength > 0 && touches(group.box, near)),
+        group.isAway || (strength > 0 && touches(group.box, near)),
     );
-    // All forces come first. Otherwise two points would push each other from different
-    // places, which adds a bit of speed each time, and it would never calm down.
-    for (const group of active) {
-      group.isPushed = false;
-    }
+    // All forces come first. Otherwise two points would pull each other from different
+    // places, which adds a bit of speed each time.
     for (const group of active) this.findForces(group, x, y, strength);
     let isMoving = false;
     for (const group of active) {
@@ -409,9 +293,6 @@ class Lines {
       let forceY =
         STIFFNESS * (((moveY[one] ?? 0) + (moveY[two] ?? 0)) / 2 - my) -
         PULL * my;
-      this.findContact(at);
-      forceX += this.contact.x;
-      forceY += this.contact.y;
       const dx = (homeX[at] ?? 0) + mx - x;
       const dy = (homeY[at] ?? 0) + my - y;
       const distance = Math.hypot(dx, dy);
@@ -449,7 +330,6 @@ class Lines {
       moveY[at] = isHome ? 0 : nextY;
       speedX[at] = isHome ? 0 : vx;
       speedY[at] = isHome ? 0 : vy;
-      this.putInSquare(at);
       isMoving ||= !isStill;
       isAway ||= !isHome;
     }
@@ -661,6 +541,8 @@ export function startMovingLines(
   }
 
   const stopWatching: () => void = watchPage(canvas, {
+    // Browsers draw lines up to one pixel wide about ten times as fast as wider ones.
+    sharpnessMax: 1,
     onResize: resize,
     onRecolor: drawAll,
     onMove: handleMove,

@@ -1,13 +1,15 @@
 /** What all moving backgrounds need: the size of the page, its colors and the mouse. */
 
 /** Sharper than this can't be seen on something this fine. */
-const PIXEL_RATIO_MAX = 2;
+const SHARPNESS_MAX = 2;
 /** After a pause, such as in another tab, the rest is skipped. */
 export const FRAME_SECONDS_MAX = 1 / 20;
 
 export type Place = { x: number; y: number };
 
 type PageEvents = {
+  /** The most pixels of the canvas for one of the page. More take longer to draw. */
+  sharpnessMax?: number;
   /** Also once at the start. `ratio` is how many pixels of the canvas one is. */
   onResize: (width: number, height: number, ratio: number) => void;
   /** After another color was chosen, or dark mode. */
@@ -21,11 +23,18 @@ type PageEvents = {
 /** Returns how to stop. */
 export function watchPage(
   canvas: HTMLCanvasElement,
-  { onResize, onRecolor, onMove, onLeave, onPress }: PageEvents,
+  {
+    sharpnessMax = SHARPNESS_MAX,
+    onResize,
+    onRecolor,
+    onMove,
+    onLeave,
+    onPress,
+  }: PageEvents,
 ): () => void {
   function handleResize(): void {
     const { clientWidth, clientHeight } = canvas;
-    const ratio = Math.min(window.devicePixelRatio, PIXEL_RATIO_MAX);
+    const ratio = Math.min(window.devicePixelRatio, sharpnessMax);
     canvas.width = Math.round(clientWidth * ratio);
     canvas.height = Math.round(clientHeight * ratio);
     onResize(clientWidth, clientHeight, ratio);
