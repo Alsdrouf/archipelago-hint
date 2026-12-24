@@ -12,6 +12,8 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactElement } from "react";
 
+import { PageLines } from "@/components/page-lines";
+
 import { theme } from "./theme";
 
 const geistSans = Geist({
@@ -44,6 +46,7 @@ export default function RootLayout({
       </head>
       <body>
         <MantineProvider theme={theme} defaultColorScheme="auto">
+          <PageLines />
           {children}
         </MantineProvider>
       </body>
