@@ -1,5 +1,7 @@
 # Installation
 
+- [Website only, or full stack?](#website-only-or-full-stack)
+- [Install only the website](#install-only-the-website)
 - [Try it on your computer](#try-it-on-your-computer)
 - [Run it on a server](#run-it-on-a-server)
 - [Settings](#settings)
@@ -13,9 +15,68 @@
 > You can also let an AI assistant do it with you. See
 > [Install with an AI assistant](installation-with-ai.md).
 
+## Website only, or full stack?
+
+There are two ways to run it:
+
+- **Website only** (the standalone frontend): one small container with the pages. It connects
+  to rooms that run somewhere else, such as on archipelago.gg.
+- **Full stack**: the website and everything behind it, to also make and host games yourself.
+
+|                                                  | Website only                      | Full stack                          |
+| ------------------------------------------------ | --------------------------------- | ----------------------------------- |
+| Connect to any Archipelago room                  | Yes                               | Yes                                 |
+| Hints, their map, checks, items and tracker      | Yes                               | Yes                                 |
+| Live feed, chat and commands                     | Yes                               | Yes                                 |
+| Make and host games, with lobbies                | No                                | Yes                                 |
+| Goals, history, results, what can be reached now | No                                | In rooms that it hosts              |
+| Passwords for players                            | No                                | In rooms that it hosts              |
+| Admin, logs, added games and Discord messages    | No                                | Yes                                 |
+| What runs                                        | 1 container                       | 5 containers, and one for the room  |
+| Memory                                           | About 100 MB                      | Up to 2 GB more while making a game |
+| Settings and passwords                           | None                              | A `.env` file                       |
+| Data to back up                                  | None, it is in everyone's browser | The database and the games          |
+| Ports                                            | The website                       | The website and the room            |
+| Access to Docker                                 | No                                | Yes, to start rooms                 |
+
+**Take the website only** if your games are always hosted elsewhere, and you want the hint
+tools. **Take the full stack** if you want to host games for your friends.
+
+You can change later. Browsers keep what they remember as long as the website's address stays
+the same. Without the full stack, the "Room", "Games" and "Admin" buttons aren't there.
+
+Only the next part is about the website alone. The rest of this page is about the full stack.
+
+## Install only the website
+
+You need [Docker](https://docs.docker.com/get-docker/), but not the code or a `.env` file:
+
+```bash
+docker run --detach --name archipelago-web-ui --restart unless-stopped --publish 127.0.0.1:3000:3000 ghcr.io/alsdrouf/archipelago-web-ui:latest
+```
+
+Or as a `compose.yaml`, started with `docker compose up --detach`:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/alsdrouf/archipelago-web-ui:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+```
+
+Open http://localhost:3000, and enter the server, port and slot name of a room.
+
+- **For others to open it,** put a reverse proxy with HTTPS in front of it. Leave out
+  `127.0.0.1:` to open it directly in a network that you trust.
+- **With HTTPS,** browsers only let it connect to rooms that use encryption (`wss://`), as
+  those on archipelago.gg do. A server that someone hosts at home often doesn't.
+- **To update** with Compose, run `docker compose pull` and `docker compose up --detach`.
+
 ## Try it on your computer
 
-You need [Docker](https://docs.docker.com/get-docker/) with Compose, and
+This is the full stack. You need [Docker](https://docs.docker.com/get-docker/) with Compose, and
 [Node.js](https://nodejs.org) 24 for the first command.
 
 ```bash
@@ -183,4 +244,4 @@ GitHub Actions tests the API and publishes the images on every push to `main`:
 | `ghcr.io/alsdrouf/archipelago-web-ui-generator` | What makes games                |
 
 They are tagged `latest`. A Git tag such as `v1.2.0` also publishes `1.2.0` and `1.2`. The
-website's image also runs alone, without hosting games.
+website's image also runs alone. See [Install only the website](#install-only-the-website).

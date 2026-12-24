@@ -58,7 +58,17 @@ Look for a reverse proxy among the containers and services, such as Traefik, Cad
 
 ## 2. Ask the user
 
-Ask only what you couldn't find out, all at once:
+**Website only, or full stack?** Ask this first. Do they want to host games here, or only use
+the hint tools with rooms that run elsewhere, such as on archipelago.gg? See
+[the comparison](installation.md#website-only-or-full-stack).
+
+- **Website only:** follow [Install only the website](installation.md#install-only-the-website)
+  instead of steps 3 and 4. It has no `.env`, no room port and no admin. Then do step 5 if
+  others should open it, without the parts about the room. To check it, `/login` must answer
+  200, and `/api/account` 404 with "This website doesn't host games."
+- **Full stack:** go on here.
+
+Then ask only what you couldn't find out, all at once:
 
 1. Which address will people open? It needs a name that leads to this server.
 2. If Traefik runs here: use it for the room too? That needs a second name.

@@ -1,5 +1,8 @@
 # The admin
 
+> This needs the full stack. See
+> [Website only, or full stack?](../installation.md#website-only-or-full-stack)
+
 There is one admin, who manages the room and the games. Players don't sign in.
 
 ## Sign in

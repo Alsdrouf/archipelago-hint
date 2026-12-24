@@ -20,7 +20,7 @@ npm install
 npm run dev
 ```
 
-This runs without hosting games, unless `API_URL` points to an API that runs.
+This is the [website only](installation.md#website-only-or-full-stack), unless `API_URL` points to an API that runs.
 
 ## Check your changes
 
