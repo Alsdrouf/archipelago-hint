@@ -8,18 +8,19 @@ import {
   Stack,
   Switch,
 } from "@mantine/core";
-import { useDisclosure, useReducedMotion } from "@mantine/hooks";
+import { useDisclosure } from "@mantine/hooks";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState, type ChangeEvent, type ReactElement } from "react";
 
 import { AccentPicker } from "@/components/accent-picker";
+import { BackgroundPicker } from "@/components/background-picker";
 import { ColorSchemeSwitch } from "@/components/color-scheme-switch";
 import { NoLoader } from "@/components/part-loader";
 import { callApi } from "@/lib/api";
 import { useInstall } from "@/lib/app-install";
 import { showGlass } from "@/lib/look";
-import { useGlass, useMovingBackground } from "@/lib/saved-switch";
+import { useGlass } from "@/lib/saved-switch";
 import { useSite } from "@/lib/site-store";
 
 const SignInModal = dynamic(
@@ -54,11 +55,9 @@ function SlidersIcon(): ReactElement {
   );
 }
 
-/** How the website looks in this browser. */
-function LookSwitches(): ReactElement {
+/** How the website looks in this browser. The two rows of colors are kept apart. */
+function LookSettings(): ReactElement {
   const glass = useGlass();
-  const moving = useMovingBackground();
-  const wantsLessMotion: boolean = useReducedMotion();
   return (
     <>
       <ColorSchemeSwitch />
@@ -73,20 +72,9 @@ function LookSwitches(): ReactElement {
           showGlass(isOn);
         }}
       />
-      <Switch
-        size="md"
-        label="Moving background"
-        description={
-          wantsLessMotion
-            ? "Off, as your computer is set to show less motion."
-            : "The lines avoid the mouse and make waves."
-        }
-        checked={moving.isOn && !wantsLessMotion}
-        disabled={wantsLessMotion}
-        onChange={(event: ChangeEvent<HTMLInputElement>): void =>
-          moving.setIsOn(event.currentTarget.checked)
-        }
-      />
+      <AccentPicker />
+      <Divider />
+      <BackgroundPicker />
     </>
   );
 }
@@ -173,10 +161,15 @@ export function SettingsMenu(): ReactElement {
             <SlidersIcon />
           </ActionIcon>
         </Popover.Target>
-        <Popover.Dropdown aria-label="Settings">
+        <Popover.Dropdown
+          aria-label="Settings"
+          // Scrolls on low screens, such as a phone held sideways.
+          mah="calc(100dvh - 6rem)"
+          style={{ overflowY: "auto" }}
+        >
           <Stack gap="sm">
-            <LookSwitches />
-            <AccentPicker />
+            <LookSettings />
+            {(install !== null || status === "ready") && <Divider />}
             {install !== null && (
               <Button
                 variant="default"
@@ -191,16 +184,13 @@ export function SettingsMenu(): ReactElement {
             )}
             {/* Without a server of its own, this website has no admin. */}
             {status === "ready" && (
-              <>
-                <Divider />
-                <AdminLinks
-                  onSignIn={(): void => {
-                    close();
-                    signIn.open();
-                  }}
-                  onClose={close}
-                />
-              </>
+              <AdminLinks
+                onSignIn={(): void => {
+                  close();
+                  signIn.open();
+                }}
+                onClose={close}
+              />
             )}
           </Stack>
         </Popover.Dropdown>

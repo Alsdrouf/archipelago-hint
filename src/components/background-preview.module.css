@@ -1,0 +1,100 @@
+/* The colors are those of the real ones, see page-background.css. */
+.picture {
+  display: block;
+  width: 100%;
+  background: var(--mantine-color-gray-1);
+  color: var(--page-shapes);
+}
+
+:global(:root[data-mantine-color-scheme="dark"]) .picture {
+  background: var(--mantine-color-dark-8);
+}
+
+/* A bit stronger than on the page, as they are small. */
+.lines {
+  fill: none;
+  stroke: var(--preview-lines);
+  stroke-width: 1.2;
+  opacity: 0.75;
+}
+
+.mouse {
+  fill: var(--mantine-color-text);
+  stroke: var(--mantine-color-body);
+  stroke-width: 1;
+}
+
+.wave {
+  animation: wave 2.4s ease-in-out infinite alternate;
+}
+
+.drop {
+  animation: fall linear infinite;
+}
+
+.link {
+  stroke-width: 1.2;
+  animation: link 1.8s ease-in-out infinite alternate;
+}
+
+.pop {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pop 1.8s ease-out infinite;
+}
+
+@keyframes wave {
+  from {
+    transform: translateY(-1.5px);
+  }
+
+  to {
+    transform: translateY(1.5px);
+  }
+}
+
+@keyframes fall {
+  from {
+    transform: translateY(-4px);
+  }
+
+  to {
+    transform: translateY(78px);
+  }
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.1);
+    opacity: 1;
+  }
+
+  50%,
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes link {
+  from {
+    opacity: 0.3;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* Each drop then stays where it is at that moment, all over the picture. */
+@media (prefers-reduced-motion: reduce) {
+  .wave,
+  .drop,
+  .pop,
+  .link {
+    animation-play-state: paused;
+  }
+}

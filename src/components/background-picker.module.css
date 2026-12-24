@@ -1,0 +1,27 @@
+.tile {
+  overflow: hidden;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  font-size: var(--mantine-font-size-xs);
+  text-align: center;
+}
+
+.tile:hover:not(:disabled) {
+  border-color: var(--mantine-color-dimmed);
+}
+
+.tile[aria-pressed="true"] {
+  border-color: var(--mantine-primary-color-filled);
+  box-shadow: 0 0 0 1px var(--mantine-primary-color-filled);
+}
+
+.tile:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.label {
+  display: block;
+  padding: 4px 2px;
+  white-space: nowrap;
+}

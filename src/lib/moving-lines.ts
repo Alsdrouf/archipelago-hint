@@ -5,6 +5,7 @@
  * On top of that, all of them sway on the waves that the mouse makes.
  */
 
+import { FRAME_SECONDS_MAX, watchPage, type Place } from "./page-canvas";
 import { Water, type Box } from "./water";
 
 /** How far from the mouse the lines notice it, in pixels. */
@@ -25,16 +26,12 @@ const DAMPING = 9;
 const FOLLOW = 22;
 
 const STEP_SECONDS = 1 / 120;
-/** After a pause, such as in another tab, the rest is skipped. */
-const FRAME_SECONDS_MAX = 1 / 20;
 /** Closer than this to its place and slower than this, a point is at rest. */
 const STILL = 0.05;
 /** The distance between two points, in pixels. */
 const SPACING = 7;
 /** Points are looked at in groups, most of which are far from the mouse. */
 const GROUP = 24;
-/** Sharper than this can't be seen on lines this thin. */
-const PIXEL_RATIO_MAX = 2;
 
 type Point = readonly [x: number, y: number];
 type Row = { points: Point[]; isClosed: boolean };
@@ -587,13 +584,10 @@ export function startMovingLines(
     });
   }
 
-  function resize(): void {
-    const { clientWidth, clientHeight } = canvas;
-    ratio = Math.min(window.devicePixelRatio, PIXEL_RATIO_MAX);
-    canvas.width = Math.round(clientWidth * ratio);
-    canvas.height = Math.round(clientHeight * ratio);
-    lines = new Lines(picture, clientWidth, clientHeight);
-    water = new Water(clientWidth, clientHeight, STEP_SECONDS);
+  function resize(width: number, height: number, newRatio: number): void {
+    ratio = newRatio;
+    lines = new Lines(picture, width, height);
+    water = new Water(width, height, STEP_SECONDS);
     drawn = null;
     drawAll();
     wake();
@@ -650,11 +644,9 @@ export function startMovingLines(
     frame = requestAnimationFrame(moveOn);
   }
 
-  function handleMove(event: PointerEvent): void {
-    // A finger is only there while it scrolls or taps.
-    if (event.pointerType !== "mouse") return;
-    mouse.x = event.clientX;
-    mouse.y = event.clientY;
+  function handleMove({ x, y }: Place): void {
+    mouse.x = x;
+    mouse.y = y;
     if (!mouse.isHere && push.strength < 0.05) {
       push.x = mouse.x;
       push.y = mouse.y;
@@ -668,21 +660,14 @@ export function startMovingLines(
     wake();
   }
 
-  const sizes: ResizeObserver = new ResizeObserver(resize);
-  sizes.observe(canvas);
-  // The lines have another color in dark mode.
-  const schemes: MutationObserver = new MutationObserver(drawAll);
-  schemes.observe(document.documentElement, {
-    attributeFilter: ["data-mantine-color-scheme"],
+  const stopWatching: () => void = watchPage(canvas, {
+    onResize: resize,
+    onRecolor: drawAll,
+    onMove: handleMove,
+    onLeave: handleLeave,
   });
-  window.addEventListener("pointermove", handleMove, { passive: true });
-  document.documentElement.addEventListener("pointerleave", handleLeave);
-  resize();
   return (): void => {
     if (frame !== null) cancelAnimationFrame(frame);
-    sizes.disconnect();
-    schemes.disconnect();
-    window.removeEventListener("pointermove", handleMove);
-    document.documentElement.removeEventListener("pointerleave", handleLeave);
+    stopWatching();
   };
 }

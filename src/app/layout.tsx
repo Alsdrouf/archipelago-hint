@@ -14,10 +14,10 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactElement } from "react";
 
+import { PageBackground } from "@/components/page-background";
 import { PageColor } from "@/components/page-color";
-import { PageLines } from "@/components/page-lines";
 import { APP_DESCRIPTION } from "@/lib/app-info";
-import { ACCENT_STYLES, LOOK_SCRIPT } from "@/lib/look";
+import { LOOK_SCRIPT, LOOK_STYLES } from "@/lib/look";
 
 import { theme } from "./theme";
 
@@ -55,13 +55,13 @@ export default function RootLayout({
     >
       <head>
         <ColorSchemeScript defaultColorScheme="auto" />
-        <style dangerouslySetInnerHTML={{ __html: ACCENT_STYLES }} />
+        <style dangerouslySetInnerHTML={{ __html: LOOK_STYLES }} />
         <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
       </head>
       <body>
         <MantineProvider theme={theme} defaultColorScheme="auto">
           <PageColor />
-          <PageLines />
+          <PageBackground />
           {children}
         </MantineProvider>
       </body>

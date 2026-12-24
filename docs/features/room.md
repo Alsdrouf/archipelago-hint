@@ -85,5 +85,16 @@ See [Host a game](hosting.md) to make such a room.
 ## Look
 
 The round button at the top right has the switch for dark mode, the color of buttons and
-links, and two decorations that are off at first: boxes that look like glass, and background
-lines that move with the mouse. Your browser remembers what you choose.
+links, boxes that look like glass, and the background. Your browser remembers what you
+choose. The backgrounds are:
+
+| Background    | What it does                     | With "Interactive"              |
+| ------------- | -------------------------------- | ------------------------------- |
+| Lines         | Stay still. The one at first     | Avoid the mouse, and make waves |
+| Rain          | Falls                            | Click or tap a drop to pop it   |
+| Linked points | Drift around, with lines between | Link to the mouse too           |
+
+"Interactive" is off at first. All backgrounds take the color chosen under their pictures.
+Until you choose one, the lines are gray, and rain and linked points have the color of the
+buttons. When your computer or phone is set to show less motion, you only see the lines, and
+they stay still.

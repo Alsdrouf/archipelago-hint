@@ -57,10 +57,3 @@ export const useGlass: () => SwitchState = createSavedSwitch(
   "glass",
   false,
 );
-
-/** Whether the lines behind the page move with the mouse. */
-export const useMovingBackground: () => SwitchState = createSavedSwitch(
-  "archipelago-hint:background",
-  "isMoving",
-  false,
-);
