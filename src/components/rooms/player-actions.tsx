@@ -21,6 +21,7 @@ import {
 import { useState, type ReactElement } from "react";
 
 import { callApi, errorMessage } from "@/lib/api";
+import { useMoreOptions, type MoreOptions } from "@/lib/use-more-options";
 import { useApi } from "@/lib/use-api";
 
 type ActionName = PlayerAction["action"];
@@ -69,7 +70,6 @@ const ACTIONS: Record<ActionName, ActionText> = {
   },
 };
 const ACTION_ENTRIES = Object.entries(ACTIONS) as [ActionName, ActionText][];
-const SUGGESTIONS_MAX = 50;
 /** A release prints every item. */
 const ANSWER_LINES_MAX = 20;
 
@@ -93,6 +93,7 @@ function ActionModal({
     needsItem ? `/games/form?name=${encodeURIComponent(game)}` : null,
   );
   const [item, setItem] = useState<string>("");
+  const more: MoreOptions = useMoreOptions(item);
   const [sending, setSending] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [answer, setAnswer] = useState<string[] | null>(null);
@@ -128,7 +129,10 @@ function ActionModal({
           <Autocomplete
             label="Item"
             data={[...new Set<string>(form?.items)]}
-            limit={SUGGESTIONS_MAX}
+            limit={more.limit}
+            scrollAreaProps={more.scrollAreaProps}
+            onDropdownOpen={more.reset}
+            onDropdownClose={more.reset}
             value={item}
             onChange={(value: string): void => {
               setItem(value);

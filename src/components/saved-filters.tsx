@@ -55,6 +55,8 @@ export function SavedFilters({
 
   function handleSubmit(event: SyntheticEvent<HTMLFormElement>): void {
     event.preventDefault();
+    // The search can be inside another form, which must not be sent too.
+    event.stopPropagation();
     if (!trimmedName) return;
     save(kind, { name: trimmedName, query: query.trim() });
     setOpened(false);

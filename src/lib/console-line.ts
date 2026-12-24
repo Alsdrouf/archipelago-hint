@@ -7,7 +7,21 @@ import {
 /** How important a line is. "routine" is what a room always prints. */
 export type LineLevel = "error" | "warning" | "routine" | "normal";
 
-export type ConsoleLine = { level: LineLevel; parts: readonly FeedPart[] };
+/** An item that a line is about. Players are slots. */
+export type ConsoleTarget = {
+  item: string;
+  receiver: number;
+  /** Null when the server gave it. */
+  place: { finder: number; location: string; entrance: string } | null;
+  /** Whether it was, when the line was printed. */
+  isFound: boolean;
+};
+
+export type ConsoleLine = {
+  level: LineLevel;
+  parts: readonly FeedPart[];
+  target: ConsoleTarget | null;
+};
 
 export type ConsolePlayer = { slot: number; name: string };
 
@@ -30,6 +44,8 @@ type Sentence = {
   pattern: RegExp;
   /** What each group of the pattern is. The groups are the whole line. */
   kinds: readonly FeedPartKind[];
+  /** Whether the first player is the one who gets it, instead of the finder. */
+  startsWithReceiver: boolean;
 };
 
 /** Names can have characters that mean something in a pattern. */
@@ -54,6 +70,7 @@ function createSentences(name: string): readonly Sentence[] {
         "location",
         "text",
       ],
+      startsWithReceiver: false,
     },
     {
       pattern: new RegExp(
@@ -73,14 +90,42 @@ function createSentences(name: string): readonly Sentence[] {
         "entrance",
         "text",
       ],
+      startsWithReceiver: true,
     },
     {
       pattern: new RegExp(
         `^(.*Cheat console: sending ")(.+)(" to )(${name})(.*)$`,
       ),
       kinds: ["text", "item", "text", "player", "text"],
+      startsWithReceiver: true,
     },
   ];
+}
+
+function findTarget(
+  parts: readonly FeedPart[],
+  { startsWithReceiver }: Sentence,
+): ConsoleTarget | null {
+  const textOf = (kind: FeedPartKind): string | undefined =>
+    parts.find((part: FeedPart): boolean => part.kind === kind)?.text;
+  const [first, second] = parts.flatMap((part: FeedPart): number[] =>
+    part.kind === "player" ? [part.slot] : [],
+  );
+  const receiver: number | undefined = startsWithReceiver ? first : second;
+  const finder: number | undefined = startsWithReceiver ? second : first;
+  const item: string | undefined = textOf("item");
+  const location: string | undefined = textOf("location");
+  if (item === undefined || receiver === undefined) return null;
+  const isHint: boolean = startsWithReceiver && location !== undefined;
+  return {
+    item,
+    receiver,
+    place:
+      finder === undefined || location === undefined
+        ? null
+        : { finder, location, entrance: textOf("entrance") ?? "" },
+    isFound: !isHint || (parts.at(-1)?.text.endsWith("(found)") ?? false),
+  };
 }
 
 /** Finds out what the lines of a room's console are about, from their text alone. */
@@ -112,25 +157,32 @@ export function createLineReader(
     kind === "player"
       ? (parts.get(text) ?? { kind: "text", text })
       : { kind, text };
+  const toText = (text: string): Omit<ConsoleLine, "level"> => ({
+    parts: [toPart("text", text)],
+    target: null,
+  });
 
-  function split(text: string): readonly FeedPart[] {
-    for (const { pattern, kinds } of sentences) {
+  function split(text: string): Omit<ConsoleLine, "level"> {
+    for (const sentence of sentences) {
+      const { pattern, kinds }: Sentence = sentence;
       const groups: (string | undefined)[] | undefined = pattern
         .exec(text)
         ?.slice(1);
       if (!groups) continue;
-      return groups.flatMap(
+      const found: FeedPart[] = groups.flatMap(
         (group: string | undefined, index: number): FeedPart[] =>
           group ? [toPart(kinds[index] ?? "text", group)] : [],
       );
+      return { parts: found, target: findTarget(found, sentence) };
     }
-    if (anyName === null) return [toPart("text", text)];
+    if (anyName === null) return toText(text);
     // With a group in the pattern, every second one is a name.
-    return text
+    const named: FeedPart[] = text
       .split(anyName)
       .map((part: string, index: number): FeedPart =>
         toPart(index % 2 === 1 ? "player" : "text", part),
       );
+    return { parts: named, target: null };
   }
 
   return (text: string): ConsoleLine => {
@@ -139,7 +191,7 @@ export function createLineReader(
       "normal";
     return {
       level,
-      parts: level === "normal" ? split(text) : [toPart("text", text)],
+      ...(level === "normal" ? split(text) : toText(text)),
     };
   };
 }

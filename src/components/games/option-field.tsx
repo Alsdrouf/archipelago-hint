@@ -24,9 +24,7 @@ import {
 
 import { labelNumber, RANDOM_LABELS } from "@/lib/describe-option";
 import { readOption, type OptionValue } from "@/lib/game-yaml";
-
-/** Games can have thousands of items. The rest is found by typing. */
-const SHOWN_KEYS = 50;
+import { useMoreOptions, type MoreOptions } from "@/lib/use-more-options";
 
 type Names = Pick<GameForm, "items" | "locations">;
 
@@ -198,6 +196,8 @@ function SetField({
   keys,
   onChange,
 }: FieldProps<"set", string[]> & { keys: string[] | null }): ReactElement {
+  const [search, setSearch] = useState<string>("");
+  const more: MoreOptions = useMoreOptions(search);
   const shared = {
     "aria-label": option.name,
     value,
@@ -211,8 +211,13 @@ function SetField({
     <MultiSelect
       {...shared}
       data={[...new Set<string>([...keys, ...value])]}
-      limit={SHOWN_KEYS}
+      limit={more.limit}
+      scrollAreaProps={more.scrollAreaProps}
+      onDropdownOpen={more.reset}
+      onDropdownClose={more.reset}
       searchable
+      searchValue={search}
+      onSearchChange={setSearch}
       hidePickedOptions
       nothingFoundMessage="Nothing found"
       {...(value.length === 0 && { placeholder: "None" })}
@@ -229,6 +234,7 @@ function CounterField({
   keys: string[] | null;
 }): ReactElement {
   const [search, setSearch] = useState<string>("");
+  const more: MoreOptions = useMoreOptions(search);
   function add(key: string): void {
     onChange({ ...value, [key]: Math.max(1, option.min ?? 1) });
     setSearch("");
@@ -296,7 +302,10 @@ function CounterField({
           aria-label={`Add to ${option.name}`}
           placeholder="Add"
           searchable
-          limit={SHOWN_KEYS}
+          limit={more.limit}
+          scrollAreaProps={more.scrollAreaProps}
+          onDropdownOpen={more.reset}
+          onDropdownClose={more.reset}
           nothingFoundMessage="Nothing found"
           data={[...new Set<string>(keys)].filter(
             (key: string): boolean => !(key in value),

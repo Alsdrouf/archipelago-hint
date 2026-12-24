@@ -20,7 +20,9 @@ one for its players, progress, files and logs.
 ## The lobby
 
 1. Each player chooses a game, and fills in its settings in a form that explains every
-   option. They can also bring or edit a YAML file. The website checks it right away.
+   option. They can also bring or edit a YAML file, such as by dropping it on the page. The
+   website says right away when it doesn't have a game in it, and checks the rest when it is
+   saved.
 2. They mark their settings as ready.
 3. The admin makes the game, and the room opens. The admin can also go on without waiting,
    after a warning that names who isn't ready.
@@ -32,6 +34,18 @@ one for its players, progress, files and logs.
 - When Archipelago can't place all items, the website tries again up to two times.
 - **"Back to the lobby"** keeps the players and their settings, for when someone wants to
   change theirs after all. The admin then makes the game again.
+
+The options can be searched by name, or with filters like those of the hints:
+
+| Filter      | Finds options                     | Example                        |
+| ----------- | --------------------------------- | ------------------------------ |
+| `category:` | In a group                        | `category: "Game Options"`     |
+| `type:`     | Of a kind                         | `type: number`, `type: list`   |
+| `value:`    | Set to this, or with it in a list | `value: true`, `value: random` |
+
+`isChanged: true` finds what differs from the defaults, as does the switch "Only what was
+changed". `value: none` finds empty lists. Filters can be combined, such as
+`type: list and not value: none`.
 
 ## Play
 
@@ -82,7 +96,8 @@ game or later in the settings. It is off by default.
 The admin finds on the page:
 
 - start, stop and restart
-- the server's console, which completes commands and names
+- the server's console, which completes commands and names. Click a player, item or check in it
+  for more, like in the [server feed](room.md)
 - "Manage" next to each player: release, collect, give an item, tell where an item is, or
   give a free hint
 - the settings: name, passwords, hint cost, and the rules for release, collect and remaining
@@ -104,13 +119,15 @@ admin can also save it at any time, and go back to any of them.
 
 Most of Archipelago's official games work right away. Others are on the "Games" page.
 
-**Added games** come from `.apworld` files. Anyone can send one, and it waits until the admin
-approves it. Until then nothing in it runs. Once approved, players can download it, as they
-need it to play. A file with the same name replaces the older version. Python packages that
-it asks for aren't installed, and Archipelago's own games can't be replaced.
+**Added games** come from `.apworld` files. Anyone can send one or drop it on the page, and it
+waits until the admin approves it. Until then nothing in it runs. Once approved, players can
+download it, as they need it to play. A file with the same name replaces the older version.
+Python packages that it asks for aren't installed, and Archipelago's own games can't be
+replaced.
 
-**ROMs:** some games need their original file, which only the admin can add and download
-again. The website finds out which game it belongs to. It doesn't come with any ROM.
+**ROMs:** some games need their original file. Only the admin can add them, also by dropping
+them on the page, and download them again. The website finds out which game they belong to. It
+doesn't come with any ROM.
 
 > An `.apworld` is a program, and players run it on their own computers too. The website
 > reads its code without running it, and lists what it could do, such as starting programs,

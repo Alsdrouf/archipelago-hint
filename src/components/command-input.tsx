@@ -12,6 +12,7 @@ import {
 import type { ChangeEvent, KeyboardEvent, ReactElement } from "react";
 
 import type { Suggestion } from "@/lib/commands";
+import { useMoreOptions, type MoreOptions } from "@/lib/use-more-options";
 
 type CommandInputProps = Omit<
   TextInputProps,
@@ -31,8 +32,13 @@ export function CommandInput({
   ...props
 }: CommandInputProps): ReactElement {
   const combobox: ComboboxStore = useCombobox({
-    onDropdownClose: (): void => combobox.resetSelectedOption(),
+    onDropdownOpen: (): void => more.reset(),
+    onDropdownClose: (): void => {
+      combobox.resetSelectedOption();
+      more.reset();
+    },
   });
+  const more: MoreOptions = useMoreOptions(value);
   // Nothing to choose if it is already there.
   const shown: Suggestion[] = suggestions.filter(
     (suggestion: Suggestion): boolean => suggestion.value !== value,
@@ -82,19 +88,24 @@ export function CommandInput({
       </Combobox.Target>
       <Combobox.Dropdown hidden={shown.length === 0}>
         <Combobox.Options>
-          <ScrollArea.Autosize mah={240} type="auto">
-            {shown.map((suggestion: Suggestion): ReactElement => (
-              <Combobox.Option key={suggestion.value} value={suggestion.value}>
-                <Text span size="sm" fw={500}>
-                  {suggestion.label}
-                </Text>
-                {suggestion.description && (
-                  <Text span size="xs" c="dimmed" ml="xs">
-                    {suggestion.description}
+          <ScrollArea.Autosize mah={240} type="auto" {...more.scrollAreaProps}>
+            {shown
+              .slice(0, more.limit)
+              .map((suggestion: Suggestion): ReactElement => (
+                <Combobox.Option
+                  key={suggestion.value}
+                  value={suggestion.value}
+                >
+                  <Text span size="sm" fw={500}>
+                    {suggestion.label}
                   </Text>
-                )}
-              </Combobox.Option>
-            ))}
+                  {suggestion.description && (
+                    <Text span size="xs" c="dimmed" ml="xs">
+                      {suggestion.description}
+                    </Text>
+                  )}
+                </Combobox.Option>
+              ))}
           </ScrollArea.Autosize>
         </Combobox.Options>
       </Combobox.Dropdown>

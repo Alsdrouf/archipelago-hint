@@ -3,6 +3,7 @@
 import type {
   Apworld,
   CurrentRoomResponse,
+  LobbyEntry,
   RoomDetails,
   RoomFile,
   RoomPlayer,
@@ -22,7 +23,9 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import classes from "@/components/feed-line.module.css";
 import { NoLoader } from "@/components/part-loader";
 import { RoomFiles } from "@/components/rooms/room-files";
+import type { SettingsOwner } from "@/components/rooms/player-settings";
 import { formatBytes } from "@/lib/format";
+import { useSite } from "@/lib/site-store";
 import { useApi, type ApiData } from "@/lib/use-api";
 
 const PlayerSettings = dynamic(
@@ -40,11 +43,13 @@ type PlayerFilesProps = {
   slot: number;
   name: string;
   game: string;
-  /** Only underlined when pointed at, for where there are many names. */
-  isQuiet?: boolean;
+  /** Its settings in the lobby, before there is a game. */
+  entryId?: number;
   /** The name, as the list shows it. */
   children: ReactNode;
 };
+
+type ShownSettings = { player: SettingsOwner; isInLobby: boolean };
 
 /** An added game's file, unless it is one of Archipelago's own games. */
 function findApworld(
@@ -87,10 +92,12 @@ function Files({
   roomId,
   slot,
   game,
+  entryId,
   onShowSettings,
-}: Omit<PlayerFilesProps, "name" | "children" | "isQuiet"> & {
-  onShowSettings: (player: RoomPlayer) => void;
+}: Omit<PlayerFilesProps, "name" | "children"> & {
+  onShowSettings: (shown: ShownSettings) => void;
 }): ReactElement {
+  const { isAdmin } = useSite();
   const room: ApiData<CurrentRoomResponse> =
     useApi<CurrentRoomResponse>("/rooms/current");
   const apworlds: ApiData<Apworld[]> = useApi<Apworld[]>("/apworlds");
@@ -123,6 +130,15 @@ function Files({
     (one: RoomPlayer): boolean => one.slot === slot,
   );
   const files: RoomFile[] = player?.files ?? [];
+  const isInLobby: boolean = details.lobby !== null;
+  const entry: LobbyEntry | undefined = details.lobby?.entries.find(
+    ({ id }: LobbyEntry): boolean => id === entryId,
+  );
+  // Others can't read them before the game is made, nor after it.
+  const canRead: boolean = entry !== undefined && (entry.isOwn || isAdmin);
+  const settingsId: number | null = canRead
+    ? (entry?.id ?? null)
+    : (player?.settingsId ?? null);
   const apworld: Apworld | undefined = findApworld(apworlds.data, game);
   return (
     <>
@@ -134,14 +150,27 @@ function Files({
           <RoomFiles roomId={roomId} files={files} />
         </div>
       ) : (
-        <Text size="sm">This game needs no file from the room.</Text>
+        <Text size="sm">
+          {isInLobby
+            ? "The game isn't made yet. If this one needs a file to play with, it will be here afterwards."
+            : "This game needs no file from the room."}
+        </Text>
       )}
       {apworld && <ApworldFile apworld={apworld} />}
-      {player && player.settingsId !== null && (
+      {settingsId !== null && (
         <Button
           size="compact-sm"
           variant="default"
-          onClick={(): void => onShowSettings(player)}
+          onClick={(): void =>
+            onShowSettings({
+              player: {
+                name: (entry ?? player)?.name ?? "",
+                game: (entry ?? player)?.game ?? game,
+                settingsId,
+              },
+              isInLobby,
+            })
+          }
         >
           View settings (YAML)
         </Button>
@@ -153,13 +182,12 @@ function Files({
 /** A player's name that opens what they need to play, in a room of this website. */
 export function PlayerFiles({
   name,
-  isQuiet = false,
   children,
   ...player
 }: PlayerFilesProps): ReactElement {
   const [opened, setOpened] = useState<boolean>(false);
   /** Not in the pop-up, as that closes with a click anywhere else. */
-  const [shown, setShown] = useState<RoomPlayer | null>(null);
+  const [shown, setShown] = useState<ShownSettings | null>(null);
   return (
     <>
       <Popover
@@ -178,15 +206,7 @@ export function PlayerFiles({
             title={`Files of ${name}`}
             fz="inherit"
             lh="inherit"
-            {...(isQuiet
-              ? { className: classes.link }
-              : {
-                  style: {
-                    textDecoration: "underline dotted",
-                    textUnderlineOffset: 4,
-                    overflowWrap: "anywhere",
-                  },
-                })}
+            className={classes.link}
             onClick={(): void => setOpened(!opened)}
           >
             {children}
@@ -198,9 +218,9 @@ export function PlayerFiles({
             <Stack gap="sm">
               <Files
                 {...player}
-                onShowSettings={(details: RoomPlayer): void => {
+                onShowSettings={(settings: ShownSettings): void => {
                   setOpened(false);
-                  setShown(details);
+                  setShown(settings);
                 }}
               />
             </Stack>
@@ -210,7 +230,7 @@ export function PlayerFiles({
       {shown !== null && (
         <PlayerSettings
           roomId={player.roomId}
-          player={shown}
+          {...shown}
           onClose={(): void => setShown(null)}
         />
       )}

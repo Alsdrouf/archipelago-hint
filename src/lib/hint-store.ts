@@ -24,7 +24,8 @@ export type HintPlayer = {
 export type RoomHint = {
   id: HintId;
   item: string;
-  kind: ItemKind;
+  /** "item" when nothing tells how important it is. */
+  kind: ItemKind | "item";
   receiver: HintPlayer;
   finder: HintPlayer;
   location: string;

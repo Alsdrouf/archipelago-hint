@@ -1,12 +1,10 @@
 "use client";
 
-import { Group, Text, UnstyledButton } from "@mantine/core";
+import { Group, Text } from "@mantine/core";
 import type { Client } from "archipelago.js";
 import { memo, type ReactElement } from "react";
 
-import { ColoredPart } from "@/components/colored-part";
-import classes from "@/components/feed-line.module.css";
-import { PlayerFiles } from "@/components/player-files";
+import { LinkedPart } from "@/components/linked-part";
 import type { FeedMessage, FeedPart, FeedTarget } from "@/lib/server-feed";
 
 const timeFormat: Intl.DateTimeFormat = new Intl.DateTimeFormat(undefined, {
@@ -28,42 +26,8 @@ function Line({
   roomId,
   onOpen,
 }: FeedLineProps): ReactElement {
-  function renderPart(part: FeedPart, index: number): ReactElement {
-    const content: ReactElement = <ColoredPart key={index} {...part} />;
-    if (part.kind === "text" || part.kind === "entrance") return content;
-    if (part.kind === "player") {
-      const player = client.players.slots[part.slot];
-      // Slot 0 is the server.
-      if (roomId === null || !player) return content;
-      return (
-        <PlayerFiles
-          key={index}
-          roomId={roomId}
-          slot={part.slot}
-          name={part.text}
-          game={player.game}
-          isQuiet
-        >
-          {content}
-        </PlayerFiles>
-      );
-    }
-    if (target === null) return content;
-    return (
-      <UnstyledButton
-        key={index}
-        className={classes.link}
-        fz="inherit"
-        lh="inherit"
-        aria-label={`Details of ${part.text}`}
-        aria-haspopup="dialog"
-        onClick={(): void => onOpen(target)}
-      >
-        {content}
-      </UnstyledButton>
-    );
-  }
-
+  const gameOf = (slot: number): string | undefined =>
+    client.players.slots[slot]?.game;
   return (
     <Group gap="sm" wrap="nowrap" align="baseline">
       <Text
@@ -83,7 +47,15 @@ function Line({
         miw={0}
         style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
       >
-        {parts.map(renderPart)}
+        {parts.map((part: FeedPart, index: number): ReactElement => (
+          <LinkedPart
+            key={index}
+            part={part}
+            roomId={roomId}
+            gameOf={gameOf}
+            onOpen={target === null ? null : (): void => onOpen(target)}
+          />
+        ))}
       </Text>
     </Group>
   );

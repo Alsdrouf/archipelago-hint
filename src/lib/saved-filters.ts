@@ -11,7 +11,8 @@ import { QUERY_VERSION } from "@/lib/hint-query";
 const KEY: string = "archipelago-hint:filters";
 
 /** The searches that filters are saved for. Each has its own filters. */
-export type FilterKind = "hints" | "checks" | "items" | "history" | "logs";
+export type FilterKind =
+  "hints" | "checks" | "items" | "history" | "logs" | "options";
 
 export type SavedFilter = { name: string; query: string };
 
@@ -58,6 +59,7 @@ const NO_FILTERS: SavedFilterLists = {
   items: [],
   history: [],
   logs: [],
+  options: [],
 };
 
 type SavedFiltersStore = Mutate<
@@ -111,6 +113,7 @@ export const useSavedFilters: UseBoundStore<SavedFiltersStore> =
             items: readList(saved, "items"),
             history: readList(saved, "history"),
             logs: readList(saved, "logs"),
+            options: readList(saved, "options"),
           },
         }),
       },

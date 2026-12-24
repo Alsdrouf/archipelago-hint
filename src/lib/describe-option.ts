@@ -56,14 +56,32 @@ function describeValue(option: GameOption, value: OptionValue): string {
   return parts.length === 0 ? "None" : parts.join(", ");
 }
 
-/** Several values, of which Archipelago picks one. Null when it is something else. */
-function describeWeights(option: GameOption, raw: unknown): string | null {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-    return null;
-  const weights: [string, number][] = Object.entries(raw).filter(
+/** Several values, of which Archipelago picks one by their weights. */
+function readWeights(raw: unknown): [string, number][] {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return [];
+  return Object.entries(raw).filter(
     (entry: [string, unknown]): entry is [string, number] =>
       typeof entry[1] === "number" && entry[1] > 0,
   );
+}
+
+/** What an option can become. Empty when only the YAML can tell. */
+export function readPossibleValues(
+  option: GameOption,
+  raw: unknown,
+): OptionValue[] {
+  if (option.type === "other") return [];
+  const value: OptionValue | null = readOption(option, raw);
+  if (value !== null) return [value];
+  return readWeights(raw).flatMap(([key]: [string, number]): OptionValue[] => {
+    const one: OptionValue | null = readOption(option, key);
+    return one === null ? [] : [one];
+  });
+}
+
+/** Null when it is something else than several values. */
+function describeWeights(option: GameOption, raw: unknown): string | null {
+  const weights: [string, number][] = readWeights(raw);
   if (weights.length < 2) return null;
   const total: number = weights.reduce(
     (sum: number, [, weight]: [string, number]): number => sum + weight,
@@ -88,3 +106,7 @@ export function describeOption(option: GameOption, raw: unknown): string {
   if (value !== null) return describeValue(option, value);
   return describeWeights(option, raw) ?? JSON.stringify(raw);
 }
+
+/** Many files have every option, also those that are as usual. */
+export const isChanged = (option: GameOption, raw: unknown): boolean =>
+  describeOption(option, raw) !== describeOption(option, undefined);

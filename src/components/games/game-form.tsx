@@ -84,15 +84,10 @@ export function GameForm({
       </Group>
       <OptionGroups
         groups={form.groups}
+        values={values}
         opened={form.groups
           .filter(({ isCollapsed }, index) => index === 0 && !isCollapsed)
           .map((group: OptionGroup): string => group.name)}
-        describeGroup={(options: GameOption[]): string => {
-          const set: number = options.filter(
-            ({ key }: GameOption): boolean => values[key] !== undefined,
-          ).length;
-          return set > 0 ? `, ${String(set)} set` : "";
-        }}
         renderOption={(option: GameOption): ReactElement => (
           <OptionField
             key={option.key}

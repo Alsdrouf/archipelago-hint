@@ -25,11 +25,14 @@ import dynamic from "next/dynamic";
 import { useState, type ChangeEvent, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
+import { PageDrop } from "@/components/file-drop";
 import { NoLoader } from "@/components/part-loader";
+import { PlayerFiles } from "@/components/player-files";
 import { SlotPasswordLink } from "@/components/rooms/slot-password-link";
 import { callApi, errorMessage } from "@/lib/api";
 import { playerColor } from "@/lib/player-colors";
 import { saveUnsaved } from "@/lib/unsaved";
+import { readYamlFile } from "@/lib/yaml-file";
 
 const EntryModal = dynamic(
   () =>
@@ -64,6 +67,8 @@ export function RoomLobby({
 }: RoomLobbyProps): ReactElement {
   /** The one that is changed, or "new". */
   const [editing, setEditing] = useState<LobbyEntry | "new" | null>(null);
+  /** What to fill in, from a file that was dropped. */
+  const [droppedYaml, setDroppedYaml] = useState<string | null>(null);
   const [removing, setRemoving] = useState<LobbyEntry | null>(null);
   /** Whose password is being changed. */
   const [locking, setLocking] = useState<LobbyEntry | null>(null);
@@ -82,6 +87,34 @@ export function RoomLobby({
   const notReady: LobbyEntry[] = lobby.entries.filter(
     ({ isReady }: LobbyEntry): boolean => !isReady,
   );
+
+  function edit(entry: LobbyEntry | "new"): void {
+    setDroppedYaml(null);
+    setEditing(entry);
+  }
+
+  /** Opens the window with these settings. Nothing is saved before that is done there. */
+  async function drop(files: File[]): Promise<void> {
+    // Without room for another game, it can only be for the one that is there.
+    const target: LobbyEntry | "new" | undefined = canAdd
+      ? "new"
+      : own.length === 1
+        ? own[0]
+        : undefined;
+    if (!target) {
+      setError(
+        'You have added all your games. Choose "Change" next to one, and drop the file there.',
+      );
+      return;
+    }
+    try {
+      setDroppedYaml(await readYamlFile(files));
+      setEditing(target);
+      setError(null);
+    } catch (failure: unknown) {
+      setError(errorMessage(failure));
+    }
+  }
 
   async function run(action: () => Promise<unknown>): Promise<void> {
     setSending(true);
@@ -121,7 +154,7 @@ export function RoomLobby({
             Players
           </Title>
           {!isGenerating && canAdd && (
-            <Button size="compact-sm" onClick={(): void => setEditing("new")}>
+            <Button size="compact-sm" onClick={(): void => edit("new")}>
               Add {own.length === 0 ? "your game" : "another game"}
             </Button>
           )}
@@ -134,8 +167,8 @@ export function RoomLobby({
         )}
         {lobby.entries.length === 0 ? (
           <Text size="sm" c="dimmed" py="xl" ta="center">
-            Nobody has added a game yet. Share the address of this page to
-            invite people.
+            Nobody has added a game yet. Add yours, or drop a YAML file here.
+            Share the address of this page to invite people.
           </Text>
         ) : (
           <Table.ScrollContainer minWidth={560}>
@@ -158,12 +191,27 @@ export function RoomLobby({
                       <Table.Tr key={entry.id}>
                         <Table.Td>
                           <Text
+                            // Not a paragraph, as the pop-up is in it.
+                            component="div"
                             size="sm"
                             fw={isOwn ? 700 : 500}
-                            // The slots of the game are in this order.
-                            c={playerColor({ slot: index + 1 })}
                           >
-                            {entry.name}
+                            <PlayerFiles
+                              roomId={room.id}
+                              slot={index + 1}
+                              name={entry.name}
+                              game={entry.game}
+                              entryId={entry.id}
+                            >
+                              {/* The slots of the game are in this order. */}
+                              <Text
+                                span
+                                inherit
+                                c={playerColor({ slot: index + 1 })}
+                              >
+                                {entry.name}
+                              </Text>
+                            </PlayerFiles>
                           </Text>
                           {isOwn && (
                             <Text size="xs" c="dimmed">
@@ -207,7 +255,7 @@ export function RoomLobby({
                                 size="compact-sm"
                                 variant="default"
                                 aria-label={`Change the settings of ${entry.name}`}
-                                onClick={(): void => setEditing(entry)}
+                                onClick={(): void => edit(entry)}
                               >
                                 Change
                               </Button>
@@ -318,12 +366,28 @@ export function RoomLobby({
           </Group>
         )}
       </Stack>
+      <PageDrop
+        text={
+          canAdd
+            ? "Drop the YAML file to add your game"
+            : "Drop the YAML file to change your game"
+        }
+        isDisabled={
+          isGenerating ||
+          editing !== null ||
+          locking !== null ||
+          removing !== null ||
+          asking
+        }
+        onFiles={(files: File[]): void => void drop(files)}
+      />
       {editing !== null && (
         <EntryModal
           roomId={room.id}
           slotPasswords={room.slotPasswords}
           isAdmin={isAdmin}
           entry={editing === "new" ? null : editing}
+          droppedYaml={droppedYaml}
           // The next ones of the admin are often for others.
           playerName={isAdmin ? "" : (own[0]?.name ?? "")}
           onClose={(): void => setEditing(null)}

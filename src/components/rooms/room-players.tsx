@@ -1,21 +1,19 @@
 "use client";
 
-import type { RoomAddress, RoomDetails, RoomPlayer } from "@api/contract";
+import type { RoomDetails, RoomPlayer } from "@api/contract";
 import { Anchor, Button, Group, Table, Text } from "@mantine/core";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
 import { useState, type ReactElement } from "react";
 
 import { SlotPasswordLink } from "@/components/rooms/slot-password-link";
 import { NoLoader } from "@/components/part-loader";
+import { PlayerFiles } from "@/components/player-files";
 import { PlayerGoalText } from "@/components/player-goal-text";
 import { PlayerActions } from "@/components/rooms/player-actions";
 import { RoomFiles } from "@/components/rooms/room-files";
-import { DEFAULT_TAB } from "@/lib/room-paths";
 import { playerColor } from "@/lib/player-colors";
 import { useRoomPassword } from "@/lib/room-password";
-import { openRoom } from "@/lib/saved-connection";
-import { closeSession } from "@/lib/session-store";
+import { useOpenHints } from "@/lib/use-open-hints";
 
 const PlayerSettings = dynamic(
   () =>
@@ -42,15 +40,10 @@ const EnterPasswordModal = dynamic(
 
 type RoomPlayersProps = {
   room: RoomDetails;
-  address: RoomAddress;
 };
 
 /** Who plays what, with their files. */
-export function RoomPlayers({
-  room,
-  address: { domain, port },
-}: RoomPlayersProps): ReactElement {
-  const router = useRouter();
+export function RoomPlayers({ room }: RoomPlayersProps): ReactElement {
   /** Whose settings are open. */
   const [shown, setShown] = useState<RoomPlayer | null>(null);
   /** Whose password is being changed. */
@@ -62,17 +55,9 @@ export function RoomPlayers({
   const roomPassword: string | null = room.hasPassword
     ? (room.management?.settings.password ?? entered)
     : "";
-  function open({ name }: RoomPlayer, password: string): void {
-    // One connection at a time, and this can be another player.
-    closeSession();
-    openRoom({
-      host: domain,
-      port: String(port),
-      slot: name,
-      password,
-    });
-    router.push(`/${DEFAULT_TAB}`);
-  }
+  const openHints = useOpenHints();
+  const open = ({ name }: RoomPlayer, password: string): void =>
+    openHints(name, password);
 
   const hasGoals: boolean = room.players.some(
     ({ goal }: RoomPlayer): boolean => goal !== null,
@@ -98,11 +83,21 @@ export function RoomPlayers({
                 <Table.Tr key={player.slot}>
                   <Table.Td>
                     <Text
+                      // Not a paragraph, as the pop-up of the player is in it.
+                      component="div"
                       size="sm"
                       fw={isOwn ? 700 : 500}
-                      c={playerColor(player)}
                     >
-                      {player.name}
+                      <PlayerFiles
+                        roomId={room.id}
+                        slot={player.slot}
+                        name={player.name}
+                        game={player.game}
+                      >
+                        <Text span inherit c={playerColor(player)}>
+                          {player.name}
+                        </Text>
+                      </PlayerFiles>
                     </Text>
                     {isOwn && (
                       <Text size="xs" c="dimmed">

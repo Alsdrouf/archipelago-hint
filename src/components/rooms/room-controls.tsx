@@ -119,6 +119,7 @@ export function RoomControls({
               roomId={room.id}
               state={room.state}
               players={room.players}
+              roomPassword={management.settings.password}
             />
           </Tabs.Panel>
           {/* These stay, so that changes aren't lost by looking at another tab. */}

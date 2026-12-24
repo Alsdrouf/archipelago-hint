@@ -2,6 +2,10 @@
 .link {
   overflow-wrap: anywhere;
   text-underline-offset: 4px;
+  /* So that lines can be copied. */
+  user-select: text;
+  font-family: inherit;
+  font-weight: inherit;
 }
 
 .link:hover,

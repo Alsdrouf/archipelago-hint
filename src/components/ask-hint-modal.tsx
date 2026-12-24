@@ -38,6 +38,7 @@ import {
   type RoomHint,
 } from "@/lib/hint-store";
 import { toFeedPart, type FeedPart } from "@/lib/server-feed";
+import { useMoreOptions, type MoreOptions } from "@/lib/use-more-options";
 
 const SOURCES: { value: NameSource; label: string }[] = [
   { value: "items", label: "Where an item is" },
@@ -99,6 +100,7 @@ function AskHintForm({
     (): string[] => [...new Set<string>(getNames(source, client))],
     [source, client],
   );
+  const more: MoreOptions = useMoreOptions(`${source} ${names[source]}`);
   const typed: string = names[source].trim();
   // The server guesses at names that are only close, which could waste a hint.
   const picked: string | undefined = known.find(
@@ -253,10 +255,12 @@ function AskHintForm({
             setError(null);
           }}
           filter={({ search }: { search: string }): ComboboxItem[] =>
-            searchNames(known, search).map((name: string): ComboboxItem => ({
-              value: name,
-              label: name,
-            }))
+            searchNames(known, search)
+              .slice(0, more.limit)
+              .map((name: string): ComboboxItem => ({
+                value: name,
+                label: name,
+              }))
           }
           error={
             error ??
@@ -264,6 +268,9 @@ function AskHintForm({
               ? "Pick a full name from the list."
               : null)
           }
+          scrollAreaProps={more.scrollAreaProps}
+          onDropdownOpen={more.reset}
+          onDropdownClose={more.reset}
           // Otherwise the page behind scrolls when a suggestion is highlighted.
           comboboxProps={{ floatingStrategy: "fixed" }}
           selectFirstOptionOnChange

@@ -1,4 +1,4 @@
-import type { GameOption } from "@api/contract";
+import type { GameChoice, GameOption } from "@api/contract";
 import {
   Document,
   isMap,
@@ -73,13 +73,7 @@ function parseOne(yaml: string): Document | null {
 export function readGameYaml(yaml: string): GameSettings | null {
   const document: Document | null = parseOne(yaml);
   if (!document) return null;
-  let content: unknown;
-  try {
-    content = document.toJS();
-  } catch {
-    // Such as an alias of something that doesn't exist.
-    return null;
-  }
+  const content: unknown = readContent(document);
   if (!isRecord(content)) return null;
   const { name, game } = content;
   if (typeof game !== "string") return null;
@@ -91,6 +85,53 @@ export function readGameYaml(yaml: string): GameSettings | null {
     game,
     values,
   };
+}
+
+function readContent(document: Document): unknown {
+  try {
+    return document.toJS();
+  } catch {
+    // Such as an alias of something that doesn't exist.
+    return null;
+  }
+}
+
+/** The games of a file, which can have several parts, and several games in each. */
+function readGames(yaml: string): string[] {
+  const documents = parseAllDocuments(yaml, VERSION);
+  if (!Array.isArray(documents)) return [];
+  const names: string[] = documents.flatMap((document): string[] => {
+    const content: unknown =
+      document.errors.length === 0 ? readContent(document) : null;
+    if (!isRecord(content)) return [];
+    const { game } = content;
+    if (typeof game === "string") return [game];
+    // One of them is drawn, by these weights.
+    return isRecord(game)
+      ? Object.keys(game).filter((name: string): boolean => Boolean(game[name]))
+      : [];
+  });
+  return [...new Set<string>(names)];
+}
+
+export type GameProblem = {
+  game: string;
+  reason: "missing" | "needsRom" | "unavailable";
+};
+
+/** The games of a file that this website can't make. */
+export function findGameProblems(
+  yaml: string,
+  choices: readonly GameChoice[],
+): GameProblem[] {
+  return readGames(yaml).flatMap((game: string): GameProblem[] => {
+    const choice: GameChoice | undefined = choices.find(
+      ({ name }: GameChoice): boolean => name === game,
+    );
+    if (!choice) return [{ game, reason: "missing" }];
+    if (choice.isAvailable) return [];
+    return [{ game, reason: choice.needsRom ? "needsRom" : "unavailable" }];
+  });
 }
 
 /** Changes the text as little as possible, so that its comments stay. */

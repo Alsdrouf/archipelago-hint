@@ -89,7 +89,7 @@ function Game({ room }: { room: RoomDetails }): ReactElement | null {
             <Text>{room.version}</Text>
           </Labeled>
         </Group>
-        <RoomPlayers room={room} address={address} />
+        <RoomPlayers room={room} />
       </Stack>
     </Paper>
   );

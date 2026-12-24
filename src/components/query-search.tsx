@@ -40,6 +40,7 @@ import {
   type QuerySuggestions,
 } from "@/lib/hint-query";
 import type { FilterKind } from "@/lib/saved-filters";
+import { useMoreOptions, type MoreOptions } from "@/lib/use-more-options";
 import type { Query } from "@/lib/use-query";
 
 export type QueryExample = { label: string; query: string };
@@ -73,7 +74,11 @@ export function QuerySearch({
   /** Where the field was clicked, until the text changes or the caret moves. */
   const [clickedAt, setClickedAt] = useState<number | null>(null);
   const combobox: ComboboxStore = useCombobox({
-    onDropdownClose: (): void => combobox.resetSelectedOption(),
+    onDropdownOpen: (): void => more.reset(),
+    onDropdownClose: (): void => {
+      combobox.resetSelectedOption();
+      more.reset();
+    },
   });
   const replacements: QuerySuggestions | null = useMemo(
     (): QuerySuggestions | null =>
@@ -85,6 +90,9 @@ export function QuerySearch({
     [query, caret, context],
   );
   const { start, end, options }: QuerySuggestions = replacements ?? suggestions;
+  const more: MoreOptions = useMoreOptions(
+    `${String(start)}-${String(end)} ${query}`,
+  );
   const opened: boolean = combobox.dropdownOpened && options.length > 0;
 
   /** Long queries scroll inside the field, so the tags move along. */
@@ -183,6 +191,8 @@ export function QuerySearch({
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key === "Enter" && combobox.getSelectedOptionIndex() < 0) {
+      // The search can be inside a form, which must not be sent.
+      event.preventDefault();
       combobox.closeDropdown();
       return;
     }
@@ -247,19 +257,25 @@ export function QuerySearch({
         </Combobox.Target>
         <Combobox.Dropdown hidden={options.length === 0}>
           <Combobox.Options>
-            <ScrollArea.Autosize mah={280} type="auto">
-              {options.map((option: QuerySuggestion): ReactElement => (
-                <Combobox.Option key={option.insert} value={option.insert}>
-                  <Text span size="sm" fw={500}>
-                    {option.label}
-                  </Text>
-                  {option.description && (
-                    <Text span size="xs" c="dimmed" ml="xs">
-                      {option.description}
+            <ScrollArea.Autosize
+              mah={280}
+              type="auto"
+              {...more.scrollAreaProps}
+            >
+              {options
+                .slice(0, more.limit)
+                .map((option: QuerySuggestion): ReactElement => (
+                  <Combobox.Option key={option.insert} value={option.insert}>
+                    <Text span size="sm" fw={500}>
+                      {option.label}
                     </Text>
-                  )}
-                </Combobox.Option>
-              ))}
+                    {option.description && (
+                      <Text span size="xs" c="dimmed" ml="xs">
+                        {option.description}
+                      </Text>
+                    )}
+                  </Combobox.Option>
+                ))}
             </ScrollArea.Autosize>
           </Combobox.Options>
         </Combobox.Dropdown>

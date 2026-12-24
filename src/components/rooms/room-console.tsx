@@ -17,6 +17,7 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
+import dynamic from "next/dynamic";
 import {
   memo,
   useEffect,
@@ -28,8 +29,9 @@ import {
   type SubmitEvent,
 } from "react";
 
-import { ColoredPart } from "@/components/colored-part";
 import { CommandInput } from "@/components/command-input";
+import { LinkedPart } from "@/components/linked-part";
+import { NoLoader } from "@/components/part-loader";
 import { callApi, errorMessage } from "@/lib/api";
 import type { Suggestion } from "@/lib/commands";
 import {
@@ -41,14 +43,26 @@ import {
   createLineReader,
   type ConsoleLine,
   type ConsolePlayer,
+  type ConsoleTarget,
   type LineLevel,
 } from "@/lib/console-line";
 import type { FeedPart } from "@/lib/server-feed";
+import { useOpenHints } from "@/lib/use-open-hints";
+
+const ConsoleDetails = dynamic(
+  () =>
+    import("@/components/rooms/console-details").then(
+      ({ ConsoleDetails }) => ConsoleDetails,
+    ),
+  { loading: NoLoader },
+);
 
 const REFRESH_MS = 1500;
 const MAX_LINES = 1000;
 /** How close to the end still counts as reading along. */
 const NEAR_END_PX = 40;
+
+type KnownPlayer = ConsolePlayer & Pick<RoomPlayer, "game">;
 
 /** Numbered, as lines can be printed at the very same time. */
 type ShownLine = { number: number; text: string };
@@ -64,15 +78,27 @@ const LEVEL_COLORS: Record<LineLevel, string | undefined> = {
 const Line = memo(function Line({
   text,
   read,
+  roomId,
+  gameOf,
+  onOpen,
 }: {
   text: string;
   read: (text: string) => ConsoleLine;
+  roomId: string;
+  gameOf: (slot: number) => string | undefined;
+  onOpen: (target: ConsoleTarget) => void;
 }): ReactElement {
-  const { level, parts }: ConsoleLine = read(text);
+  const { level, parts, target }: ConsoleLine = read(text);
   return (
     <Text span inherit c={LEVEL_COLORS[level]}>
       {parts.map((part: FeedPart, index: number): ReactElement => (
-        <ColoredPart key={index} {...part} />
+        <LinkedPart
+          key={index}
+          part={part}
+          roomId={roomId}
+          gameOf={gameOf}
+          onOpen={target === null ? null : (): void => onOpen(target)}
+        />
       ))}
       {"\n"}
     </Text>
@@ -121,24 +147,33 @@ export function RoomConsole({
   roomId,
   state,
   players,
+  roomPassword,
 }: {
   roomId: string;
   state: RoomState;
   players: readonly RoomPlayer[];
+  roomPassword: string;
 }): ReactElement {
   const [lines, setLines] = useState<ShownLine[]>([]);
   // As text, since the players are loaded again and again but stay the same.
-  const names: string = JSON.stringify(
-    players.map(({ slot, name }: RoomPlayer): ConsolePlayer => ({
+  const known: string = JSON.stringify(
+    players.map(({ slot, name, game }: RoomPlayer): KnownPlayer => ({
       slot,
       name,
+      game,
     })),
   );
-  const read = useMemo(
-    (): ((text: string) => ConsoleLine) =>
-      createLineReader(JSON.parse(names) as ConsolePlayer[]),
-    [names],
-  );
+  const { read, gameOf } = useMemo(() => {
+    const list = JSON.parse(known) as KnownPlayer[];
+    return {
+      read: createLineReader(list),
+      gameOf: (slot: number): string | undefined =>
+        list.find((player: KnownPlayer): boolean => player.slot === slot)?.game,
+    };
+  }, [known]);
+  /** What was clicked. */
+  const [opened, setOpened] = useState<ConsoleTarget | null>(null);
+  const openHints = useOpenHints();
   const [error, setError] = useState<string | null>(null);
   const [command, setCommand] = useState<string>("");
   const gameNames: GameNames | null = useGameNames(
@@ -234,7 +269,14 @@ export function RoomConsole({
         >
           {lines.length > 0
             ? lines.map(({ number, text }: ShownLine): ReactElement => (
-                <Line key={number} text={text} read={read} />
+                <Line
+                  key={number}
+                  text={text}
+                  read={read}
+                  roomId={roomId}
+                  gameOf={gameOf}
+                  onOpen={setOpened}
+                />
               ))
             : "Nothing yet. It starts over each time the room starts."}
         </Code>
@@ -272,8 +314,21 @@ export function RoomConsole({
       <Text size="xs" c="dimmed">
         Type / for commands, and press Tab to complete them, with the names of
         players, items and locations. Anything else is a chat message to
-        everyone.
+        everyone. Click a player, item or check for more about it.
       </Text>
+      {opened !== null && (
+        <ConsoleDetails
+          roomId={roomId}
+          players={players}
+          target={opened}
+          onOpenHints={
+            state === "running"
+              ? (name: string): void => openHints(name, roomPassword)
+              : null
+          }
+          onClose={(): void => setOpened(null)}
+        />
+      )}
     </Stack>
   );
 }

@@ -23,6 +23,7 @@ import dynamic from "next/dynamic";
 import { useState, type ReactElement } from "react";
 
 import { ConfirmModal } from "@/components/confirm-modal";
+import { FileDrop } from "@/components/file-drop";
 import { NoLoader } from "@/components/part-loader";
 import { callApi, errorMessage } from "@/lib/api";
 import { formatBytes, formatTime } from "@/lib/format";
@@ -149,6 +150,8 @@ function ApworldRow({
   );
 }
 
+type Problem = { file: string; text: string };
+
 /** The .apworld files that people sent. The admin approves them. */
 export function AddedGames({
   isAdmin,
@@ -161,97 +164,122 @@ export function AddedGames({
   /** The id of the one that the admin looks at. */
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Apworld | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problems, setProblems] = useState<Problem[]>([]);
 
   const reviewed: Apworld | undefined = apworlds?.find(
     ({ id }: Apworld): boolean => id === reviewing,
   );
 
-  async function send(file: File | null): Promise<void> {
-    if (file === null) return;
-    if (file.size > GAME_BYTES_MAX) {
-      setProblem("This file is too large.");
-      return;
-    }
-    setSending(true);
-    setProblem(null);
+  /** Returns what is wrong with it, if anything. */
+  async function send(file: File): Promise<string | null> {
+    if (!/\.apworld$/i.test(file.name)) return "It isn't an .apworld file.";
+    if (file.size > GAME_BYTES_MAX) return "It is too large.";
     try {
       const { id } = (await callApi("POST", "/apworlds", {
         file,
       })) as NewApworld;
       // Opens once the list has it.
       if (isAdmin) setReviewing(id);
+      return null;
     } catch (failure: unknown) {
-      setProblem(errorMessage(failure));
-    } finally {
-      setSending(false);
+      return errorMessage(failure);
+    }
+  }
+
+  async function sendAll(files: File[]): Promise<void> {
+    if (files.length === 0) return;
+    setSending(true);
+    setProblems([]);
+    // One after the other, as the website takes one change at a time.
+    for (const file of files) {
+      const text: string | null = await send(file);
+      if (text !== null) {
+        setProblems((current: Problem[]): Problem[] => [
+          ...current,
+          { file: file.name, text },
+        ]);
+      }
       reload();
     }
+    setSending(false);
   }
 
   return (
     <Paper withBorder p="lg">
-      <Stack>
-        <Group justify="space-between" align="flex-start">
-          <Stack gap={4} flex={1} miw={240}>
-            <Title order={2} size="h4">
-              Added games
-            </Title>
-            <Text size="sm" c="dimmed">
-              Games that Archipelago doesn&apos;t have itself, from .apworld
-              files. Download the ones that you play for your own Archipelago.
-              {!isAdmin &&
-                " You can send one too, and the admin looks at it first."}
+      <FileDrop
+        text="Drop the .apworld files to add them"
+        isDisabled={isSending}
+        onFiles={(files: File[]): void => void sendAll(files)}
+      >
+        <Stack>
+          <Group justify="space-between" align="flex-start">
+            <Stack gap={4} flex={1} miw={240}>
+              <Title order={2} size="h4">
+                Added games
+              </Title>
+              <Text size="sm" c="dimmed">
+                Games that Archipelago doesn&apos;t have itself, from .apworld
+                files. Download the ones that you play for your own Archipelago.
+                {isAdmin
+                  ? " Drop files here to add them."
+                  : " You can send one too, or drop it here. The admin looks at it first."}
+              </Text>
+            </Stack>
+            <FileButton
+              multiple
+              accept=".apworld"
+              onChange={(files: File[]): void => void sendAll(files)}
+            >
+              {(props: { onClick: () => void }): ReactElement => (
+                <Button {...props} size="sm" loading={isSending}>
+                  Add a game
+                </Button>
+              )}
+            </FileButton>
+          </Group>
+          {problems.map(
+            ({ file, text }: Problem, index: number): ReactElement => (
+              <Alert key={index} color="red" title={`Couldn't add ${file}`}>
+                {text}
+              </Alert>
+            ),
+          )}
+          {error !== null && <Alert color="red">{error}</Alert>}
+          {apworlds === null && error === null && (
+            <Loader size="sm" aria-label="Loading the games" />
+          )}
+          {apworlds?.length === 0 && (
+            <Text size="sm" c="dimmed" py="xl" ta="center">
+              No games were added yet.
             </Text>
-          </Stack>
-          <FileButton
-            accept=".apworld"
-            onChange={(file: File | null): void => void send(file)}
-          >
-            {(props: { onClick: () => void }): ReactElement => (
-              <Button {...props} size="sm" loading={isSending}>
-                Add a game
-              </Button>
-            )}
-          </FileButton>
-        </Group>
-        {(problem ?? error) !== null && (
-          <Alert color="red">{problem ?? error}</Alert>
-        )}
-        {apworlds === null && error === null && (
-          <Loader size="sm" aria-label="Loading the games" />
-        )}
-        {apworlds?.length === 0 && (
-          <Text size="sm" c="dimmed" py="xl" ta="center">
-            No games were added yet.
-          </Text>
-        )}
-        {apworlds !== null && apworlds.length > 0 && (
-          <Table.ScrollContainer minWidth={760}>
-            <Table verticalSpacing="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Game</Table.Th>
-                  <Table.Th>Added</Table.Th>
-                  <Table.Th>State</Table.Th>
-                  <Table.Th aria-label="Actions" />
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {apworlds.map((apworld: Apworld): ReactElement => (
-                  <ApworldRow
-                    key={apworld.id}
-                    apworld={apworld}
-                    isAdmin={isAdmin}
-                    onReview={({ id }: Apworld): void => setReviewing(id)}
-                    onRemove={setRemoving}
-                  />
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        )}
-      </Stack>
+          )}
+          {apworlds !== null && apworlds.length > 0 && (
+            <Table.ScrollContainer minWidth={760}>
+              <Table verticalSpacing="xs">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Game</Table.Th>
+                    <Table.Th>Added</Table.Th>
+                    <Table.Th>State</Table.Th>
+                    <Table.Th aria-label="Actions" />
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {apworlds.map((apworld: Apworld): ReactElement => (
+                    <ApworldRow
+                      key={apworld.id}
+                      apworld={apworld}
+                      isAdmin={isAdmin}
+                      onReview={({ id }: Apworld): void => setReviewing(id)}
+                      onRemove={setRemoving}
+                    />
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          )}
+        </Stack>
+      </FileDrop>
       {isAdmin && reviewed?.state === "pending" && (
         <ReviewModal
           apworld={reviewed}

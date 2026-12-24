@@ -2,8 +2,6 @@ import type { Client } from "archipelago.js";
 
 import { getPlayerGoalsStore } from "@/lib/player-goals";
 
-const MAX_SUGGESTIONS: number = 50;
-
 export type NameSource = "items" | "locations";
 
 type Command = {
@@ -105,7 +103,6 @@ export function searchNames(names: readonly string[], query: string): string[] {
         b: { name: string; rank: number },
       ): number => a.rank - b.rank || a.name.localeCompare(b.name),
     )
-    .slice(0, MAX_SUGGESTIONS)
     .map((match: { name: string }): string => match.name);
 }
 

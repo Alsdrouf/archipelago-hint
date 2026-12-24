@@ -26,11 +26,10 @@ import { HintSummary } from "@/components/hint-summary";
 import type { LinkedHint } from "@/lib/hint-links";
 import type { HintId } from "@/lib/hint-store";
 import { playerPart } from "@/lib/server-feed";
+import { useMoreOptions, type MoreOptions } from "@/lib/use-more-options";
 
 export const LINK_MENU_WIDTH: number = 340;
 export const LINK_MENU_HEIGHT: number = 330;
-/** More than anyone scrolls through. Typing finds the rest. */
-const MAX_OPTIONS: number = 100;
 
 /** A soft highlight, as the usual blue would hide the item and player colours. */
 const HIGHLIGHT_STYLE: Record<`--${string}`, string> = {
@@ -73,18 +72,19 @@ export function LinkMenu({
   onClose,
 }: LinkMenuProps): ReactElement {
   const [search, setSearch] = useState<string>("");
+  const more: MoreOptions = useMoreOptions(search);
   const combobox: ComboboxStore = useCombobox({ defaultOpened: true });
   // The map keeps mouse events to itself, but not pointer events.
   const container: RefObject<HTMLDivElement | null> =
     useClickOutside<HTMLDivElement>(onClose, ["pointerdown"]);
   const words: string[] = search.toLowerCase().split(/\s+/);
-  const matches: LinkedHint[] = hints
-    .filter(({ item, location, receiver, finder }: LinkedHint): boolean => {
+  const matches: LinkedHint[] = hints.filter(
+    ({ item, location, receiver, finder }: LinkedHint): boolean => {
       const text: string =
         `${item} ${location} ${receiver.name} ${finder.name}`.toLowerCase();
       return words.every((word: string): boolean => text.includes(word));
-    })
-    .slice(0, MAX_OPTIONS);
+    },
+  );
 
   const { selectFirstOption }: ComboboxStore = combobox;
   useEffect((): void => {
@@ -135,28 +135,35 @@ export function LinkMenu({
             />
           </Combobox.EventsTarget>
           <Combobox.Options style={HIGHLIGHT_STYLE}>
-            <ScrollArea.Autosize mah={150} type="auto">
-              {matches.map((hint: LinkedHint): ReactElement => (
-                <Combobox.Option key={hint.id} value={hint.id}>
-                  <Group justify="space-between" wrap="nowrap" gap="xs">
-                    <Text size="sm">
-                      <ColoredPart kind={hint.kind} text={hint.item} />
+            <ScrollArea.Autosize
+              mah={150}
+              type="auto"
+              {...more.scrollAreaProps}
+            >
+              {matches
+                .slice(0, more.limit)
+                .map((hint: LinkedHint): ReactElement => (
+                  <Combobox.Option key={hint.id} value={hint.id}>
+                    <Group justify="space-between" wrap="nowrap" gap="xs">
+                      <Text size="sm">
+                        <ColoredPart kind={hint.kind} text={hint.item} />
+                      </Text>
+                      <HintStateBadge state={hint.state} />
+                    </Group>
+                    <Text size="xs">
+                      for{" "}
+                      <ColoredPart
+                        {...playerPart(hint.receiver, self, hint.receiver.name)}
+                      />
+                      , at <ColoredPart kind="location" text={hint.location} />{" "}
+                      in{" "}
+                      <ColoredPart
+                        {...playerPart(hint.finder, self, hint.finder.name)}
+                      />
+                      &apos;s world
                     </Text>
-                    <HintStateBadge state={hint.state} />
-                  </Group>
-                  <Text size="xs">
-                    for{" "}
-                    <ColoredPart
-                      {...playerPart(hint.receiver, self, hint.receiver.name)}
-                    />
-                    , at <ColoredPart kind="location" text={hint.location} /> in{" "}
-                    <ColoredPart
-                      {...playerPart(hint.finder, self, hint.finder.name)}
-                    />
-                    &apos;s world
-                  </Text>
-                </Combobox.Option>
-              ))}
+                  </Combobox.Option>
+                ))}
               {matches.length === 0 && (
                 <Combobox.Empty>No matching hint</Combobox.Empty>
               )}

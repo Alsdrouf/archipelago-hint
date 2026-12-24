@@ -15,18 +15,18 @@ type FeedDetailsProps = {
   onClose: () => void;
 };
 
-function ItemDetails({
+/** Something in a location with its links, whether it was hinted or not. */
+export function HintDetails({
   client,
-  target: { item, found },
+  hint,
   onClose,
-}: FeedDetailsProps & {
-  target: Extract<FeedTarget, { type: "item" }>;
+}: {
+  client: Client;
+  /** The same one each time, as the links are found again when it changes. */
+  hint: RoomHint;
+  onClose: () => void;
 }): ReactElement {
   const room: LinkedHints = useLinkedHints(client);
-  const hint: RoomHint = useMemo(
-    (): RoomHint => itemToHint(client, item, found),
-    [client, item, found],
-  );
   /** Another one that was opened from the small map. */
   const [pickedId, setPickedId] = useState<HintId | null>(null);
   return (
@@ -40,6 +40,20 @@ function ItemDetails({
       onClose={onClose}
     />
   );
+}
+
+function ItemDetails({
+  client,
+  target: { item, found },
+  onClose,
+}: FeedDetailsProps & {
+  target: Extract<FeedTarget, { type: "item" }>;
+}): ReactElement {
+  const hint: RoomHint = useMemo(
+    (): RoomHint => itemToHint(client, item, found),
+    [client, item, found],
+  );
+  return <HintDetails client={client} hint={hint} onClose={onClose} />;
 }
 
 /** What a click in the feed opens, the same as in the lists. */

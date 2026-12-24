@@ -1,3 +1,5 @@
+import type { GameOption } from "@api/contract";
+
 import type { CheckState } from "@/lib/check-store";
 import type { HintState, LinkedHint } from "@/lib/hint-links";
 import type { HintPlayer, RoomHint } from "@/lib/hint-store";
@@ -16,7 +18,14 @@ export const QUERY_VERSION: number = 1;
  * (status: open and inTheWorldOf: me) or (status: blocked and itemFor: me)
  */
 
-/** What can be searched: a hint, a check (maybe hinted) or a received item. */
+/** An option of a game, with what the YAML has for it. */
+export type SearchedOption = {
+  option: GameOption;
+  category: string;
+  raw: unknown;
+};
+
+/** What can be searched: a hint, a check (maybe hinted), an item or an option. */
 export type QuerySubject = {
   state?: HintState | CheckState;
   /** Whether it is left out unless the query asks for a status. */
@@ -24,6 +33,7 @@ export type QuerySubject = {
   location: string;
   hint?: LinkedHint | undefined;
   received?: ReceivedItem;
+  option?: SearchedOption;
   /** Who the item was for, where that isn't always the same player. */
   receiver?: HintPlayer;
   /** Undefined when it isn't known. */
@@ -126,7 +136,6 @@ export type QuerySuggestions = {
   options: QuerySuggestion[];
 };
 
-const MAX_SUGGESTIONS: number = 50;
 const OPERATORS: readonly string[] = ["and", "or", "not"];
 
 type StatusOption<State extends string> = {
@@ -874,7 +883,6 @@ export function getQuerySuggestions(
             Number(b.value.toLowerCase().startsWith(typed.toLowerCase())) -
             Number(a.value.toLowerCase().startsWith(typed.toLowerCase())),
         )
-        .slice(0, MAX_SUGGESTIONS)
         .map(({ value, description }: QueryOption): QuerySuggestion => ({
           insert: `${space}${quoteIfNeeded(value)} `,
           label: value,
@@ -963,7 +971,6 @@ export function getReplacements(
       ({ value }: QueryOption): boolean =>
         value.toLowerCase() !== current.text.toLowerCase(),
     )
-    .slice(0, MAX_SUGGESTIONS)
     .map(({ value, description }: QueryOption): QuerySuggestion => ({
       insert: quoteIfNeeded(value),
       label: value,

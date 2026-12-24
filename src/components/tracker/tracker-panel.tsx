@@ -27,7 +27,7 @@ import {
   type ReactElement,
 } from "react";
 
-import { PackDrop } from "@/components/tracker/pack-drop";
+import { FileDrop } from "@/components/file-drop";
 import { LayoutNode, ROOT_LAYOUTS } from "@/components/tracker/tracker-layout";
 import {
   TrackerProvider,
@@ -150,13 +150,14 @@ function EmptyTracker({
 export function TrackerPanel({ client }: { client: Client }): ReactElement {
   const session: TrackerSession = useTracker(client);
   return (
-    <PackDrop
+    <FileDrop
+      text="Drop the pack or .apworld to open it"
       onFiles={(files: File[]): void => {
         session.choose(files, session.pack?.needsPictures ?? false);
       }}
     >
       <TrackerBody client={client} session={session} />
-    </PackDrop>
+    </FileDrop>
   );
 }
 
@@ -310,7 +311,11 @@ function TrackerBody({
         </Group>
       )}
       {!state?.noMatch && state?.rules === "unavailable" && (
-        <Alert color="gray" variant="light" title="Can't tell what you can reach">
+        <Alert
+          color="gray"
+          variant="light"
+          title="Can't tell what you can reach"
+        >
           {state.rulesError} The map still shows what&apos;s done and hinted.
         </Alert>
       )}
