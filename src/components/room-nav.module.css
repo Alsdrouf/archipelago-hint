@@ -1,0 +1,53 @@
+.nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 100;
+  display: flex;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  background: var(--mantine-color-body);
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+/* Leaves room under the page for the bar. */
+.space {
+  height: calc(3.25rem + env(safe-area-inset-bottom));
+}
+
+.button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 3.5rem;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.button[data-active] {
+  font-weight: 600;
+  color: var(--mantine-primary-color-light-color);
+}
+
+@media (min-width: 48em) {
+  .nav,
+  .space {
+    display: none;
+  }
+}
+
+/* The keyboard needs the space. */
+@media (pointer: coarse) {
+  :global(:root):has(:is(input:not([type="checkbox"]), textarea):focus) .nav {
+    display: none;
+  }
+}
+
+@media (max-width: 47.99em) {
+  .away {
+    display: none;
+  }
+}

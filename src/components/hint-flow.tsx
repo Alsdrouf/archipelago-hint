@@ -372,7 +372,7 @@ export function HintFlow({
         </Group>
       )}
       <Box
-        h={height}
+        h={{ base: `min(${String(height)}px, 60dvh)`, sm: height }}
         pos="relative"
         bd="1px solid var(--mantine-color-default-border)"
         style={{ borderRadius: "var(--mantine-radius-md)" }}

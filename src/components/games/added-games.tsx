@@ -22,6 +22,7 @@ import {
 import dynamic from "next/dynamic";
 import { useState, type ReactElement } from "react";
 
+import { ACTIONS, CardTable } from "@/components/card-table";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { FileDrop } from "@/components/file-drop";
 import { NoLoader } from "@/components/part-loader";
@@ -254,29 +255,20 @@ export function AddedGames({
             </Text>
           )}
           {apworlds !== null && apworlds.length > 0 && (
-            <Table.ScrollContainer minWidth={760}>
-              <Table verticalSpacing="xs">
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Game</Table.Th>
-                    <Table.Th>Added</Table.Th>
-                    <Table.Th>State</Table.Th>
-                    <Table.Th aria-label="Actions" />
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {apworlds.map((apworld: Apworld): ReactElement => (
-                    <ApworldRow
-                      key={apworld.id}
-                      apworld={apworld}
-                      isAdmin={isAdmin}
-                      onReview={({ id }: Apworld): void => setReviewing(id)}
-                      onRemove={setRemoving}
-                    />
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
+            <CardTable
+              columns={["Game", "Added", "State", ACTIONS]}
+              minWidth={760}
+            >
+              {apworlds.map((apworld: Apworld): ReactElement => (
+                <ApworldRow
+                  key={apworld.id}
+                  apworld={apworld}
+                  isAdmin={isAdmin}
+                  onReview={({ id }: Apworld): void => setReviewing(id)}
+                  onRemove={setRemoving}
+                />
+              ))}
+            </CardTable>
           )}
         </Stack>
       </FileDrop>

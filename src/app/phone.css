@@ -1,0 +1,74 @@
+/* For phones, everywhere. Mantine calls this width "sm". What only one part needs is with
+   that part. */
+@media (max-width: 47.99em) {
+  /* Less space around things, as the screen is small. */
+  :root:root {
+    --mantine-spacing-xl: 1.25rem;
+    --mantine-spacing-lg: 0.875rem;
+    --mantine-spacing-md: 0.75rem;
+    /* iPhones zoom in on fields with smaller text. */
+    --field-font-size: 16px;
+  }
+
+  .mantine-Input-input {
+    font-size: var(--field-font-size);
+  }
+
+  /* Easier to hit with a finger. */
+  .mantine-Button-root[data-size^="compact"] {
+    min-height: 32px;
+  }
+
+  .mantine-ActionIcon-root[data-variant="default"] {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  /* Only the name of the website. The buttons next to it show which page is open. */
+  .mantine-Breadcrumbs-root > :not(:first-child) {
+    display: none;
+  }
+
+  /* So that the bar at the top fits on one line. */
+  header .mantine-Group-root {
+    gap: 4px;
+  }
+
+  header .mantine-Breadcrumbs-root a {
+    font-size: var(--mantine-font-size-sm);
+  }
+
+  header .mantine-Button-root {
+    padding-inline: 6px;
+  }
+
+  /* Also those with a width of their own. */
+  .mantine-Popover-dropdown,
+  .mantine-Menu-dropdown {
+    max-width: calc(100vw - 16px);
+  }
+
+  /* A long file name must not make a window wider, or push its close button away. */
+  .mantine-Modal-content {
+    overflow-wrap: anywhere;
+  }
+
+  .mantine-Modal-title {
+    min-width: 0;
+  }
+
+  /* Windows come from the bottom, close to the thumb, and take the whole width. */
+  .mantine-Modal-inner {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .mantine-Modal-content {
+    flex-basis: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+}

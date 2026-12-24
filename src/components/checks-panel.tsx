@@ -224,7 +224,12 @@ export function ChecksPanel({ client }: { client: Client }): ReactElement {
         ) : (
           <PagedTable<CheckRow>
             key={`${String(shownSlot)} ${query.appliedText}`}
-            columns={["State", "Location", "Hinted item", "For"]}
+            columns={[
+              { name: "State", isShort: true },
+              "Location",
+              "Hinted item",
+              "For",
+            ]}
             rows={shown}
             renderRow={(row: CheckRow): ReactElement => {
               const { id, location, state, done, hint, reachable }: CheckRow =

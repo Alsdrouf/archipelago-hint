@@ -17,6 +17,25 @@ page on archipelago.gg shows its port. Servers that people host themselves often
 The browser connects straight to the Archipelago server, first with `wss://`, then with
 `ws://`. When the website itself uses HTTPS, browsers only allow `wss://`.
 
+## Install it as an app
+
+The website can have its own icon and window, like a program:
+
+- **Chrome and Edge:** open the settings at the top right and choose "Install as an app", or
+  use the icon in the address bar.
+- **Firefox on Windows:** use the web app icon in the address bar.
+- **iPhone and iPad:** share the page in Safari and choose "Add to Home Screen".
+- **Safari on a Mac:** choose "Add to Dock" in the File menu.
+
+It is the same website, so it is always up to date, and it needs a connection to work.
+Browsers only offer it over HTTPS, or on `localhost`.
+
+## On a phone
+
+There isn't enough space for the whole room at once, so a bar at the bottom switches between
+the players, the feed, the hints and the checks. Items, history and the tracker are under
+"More". Tables become cards, and windows open from the bottom.
+
 ## Players
 
 The list shows who is offline, online, ready, playing or finished, and how far they are.

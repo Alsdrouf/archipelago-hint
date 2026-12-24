@@ -17,6 +17,7 @@ import { AccentPicker } from "@/components/accent-picker";
 import { ColorSchemeSwitch } from "@/components/color-scheme-switch";
 import { NoLoader } from "@/components/part-loader";
 import { callApi } from "@/lib/api";
+import { useInstall } from "@/lib/app-install";
 import { showGlass } from "@/lib/look";
 import { useGlass, useMovingBackground } from "@/lib/saved-switch";
 import { useSite } from "@/lib/site-store";
@@ -145,6 +146,7 @@ function AdminLinks({
 /** Everything in the top bar that isn't a page for players. */
 export function SettingsMenu(): ReactElement {
   const { status } = useSite();
+  const install: (() => Promise<void>) | null = useInstall();
   const [opened, { close, toggle }] = useDisclosure(false);
   const [signingIn, signIn] = useDisclosure(false);
   // Its code only loads when it first opens. It stays, to fade out.
@@ -175,6 +177,18 @@ export function SettingsMenu(): ReactElement {
           <Stack gap="sm">
             <LookSwitches />
             <AccentPicker />
+            {install !== null && (
+              <Button
+                variant="default"
+                fullWidth
+                onClick={(): void => {
+                  close();
+                  void install();
+                }}
+              >
+                Install as an app
+              </Button>
+            )}
             {/* Without a server of its own, this website has no admin. */}
             {status === "ready" && (
               <>

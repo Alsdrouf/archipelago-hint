@@ -20,7 +20,8 @@ const CROSS_SIZE: number = 14;
 /** Both layers need the same text layout, or the caret would drift. */
 const TEXT_LAYOUT: CSSProperties = {
   fontFamily: "inherit",
-  fontSize: "var(--mantine-font-size-sm)",
+  // See phone.css.
+  fontSize: "var(--field-font-size, var(--mantine-font-size-sm))",
   fontKerning: "none",
   fontVariantLigatures: "none",
   letterSpacing: "normal",

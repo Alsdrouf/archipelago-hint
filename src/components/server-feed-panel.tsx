@@ -52,11 +52,14 @@ const FILTERS: { value: FeedFilter; label: string }[] = [
 const FOLLOW_DISTANCE_PX: number = 24;
 
 type ServerFeedPanelProps = {
+  /** False while a phone shows another part of the room. */
+  isShown: boolean;
   client: Client;
   feed: ServerFeed;
 };
 
 export function ServerFeedPanel({
+  isShown,
   client,
   feed,
 }: ServerFeedPanelProps): ReactElement {
@@ -90,7 +93,8 @@ export function ServerFeedPanel({
   // Keep the newest message in view, unless the reader has scrolled up.
   useLayoutEffect((): void => {
     if (following) scrollToEnd();
-  }, [visible, following]);
+    // What isn't shown can't scroll, so this is also needed once it is.
+  }, [visible, following, isShown]);
 
   function handleScroll(): void {
     const element: HTMLDivElement | null = viewport.current;
@@ -120,7 +124,11 @@ export function ServerFeedPanel({
         </Group>
         {/* Fills the card, which is as tall as the players' one next to it.
             Out of the flow, so that messages don't make the card grow. */}
-        <Box pos="relative" flex={1} mih={{ base: 360, md: 440 }}>
+        <Box
+          pos="relative"
+          flex={1}
+          mih={{ base: "max(240px, 100dvh - 17.5rem)", sm: 360, md: 440 }}
+        >
           <ScrollArea
             pos="absolute"
             inset={0}

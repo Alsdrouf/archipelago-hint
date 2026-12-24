@@ -2,6 +2,7 @@ import "@mantine/core/styles.css";
 import "./color-scheme-fade.css";
 import "./glass.css";
 import "./page-background.css";
+import "./phone.css";
 
 import { APP_NAME } from "@api/contract";
 import {
@@ -9,11 +10,13 @@ import {
   mantineHtmlProps,
   MantineProvider,
 } from "@mantine/core";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactElement } from "react";
 
+import { PageColor } from "@/components/page-color";
 import { PageLines } from "@/components/page-lines";
+import { APP_DESCRIPTION } from "@/lib/app-info";
 import { ACCENT_STYLES, LOOK_SCRIPT } from "@/lib/look";
 
 import { theme } from "./theme";
@@ -31,7 +34,14 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   // Pages only give their own part.
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
-  description: "Follow, host and track Archipelago games",
+  description: APP_DESCRIPTION,
+};
+
+export const viewport: Viewport = {
+  // The bar at the bottom keeps clear of rounded corners by itself.
+  viewportFit: "cover",
+  // Otherwise the keyboard of a phone covers what is at the bottom.
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({
@@ -50,6 +60,7 @@ export default function RootLayout({
       </head>
       <body>
         <MantineProvider theme={theme} defaultColorScheme="auto">
+          <PageColor />
           <PageLines />
           {children}
         </MantineProvider>

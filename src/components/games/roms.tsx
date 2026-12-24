@@ -16,6 +16,7 @@ import {
 } from "@mantine/core";
 import { useState, type ReactElement } from "react";
 
+import { ACTIONS, CardTable } from "@/components/card-table";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { FileDrop } from "@/components/file-drop";
 import { callApi, errorMessage, romFileUrl } from "@/lib/api";
@@ -108,65 +109,56 @@ export function Roms({
             <Loader size="sm" aria-label="Loading the ROMs" />
           )}
           {roms !== null && (
-            <Table.ScrollContainer minWidth={600}>
-              <Table verticalSpacing="xs">
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>Game</Table.Th>
-                    <Table.Th>ROM</Table.Th>
-                    <Table.Th>State</Table.Th>
-                    <Table.Th aria-label="Actions" />
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {roms.map((rom: Rom): ReactElement => (
-                    <Table.Tr key={rom.id}>
-                      <Table.Td>{rom.games.join(", ")}</Table.Td>
-                      <Table.Td>
-                        <Text size="sm">{rom.name}</Text>
-                        <Text size="xs" c="dimmed">
-                          {rom.fileName}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Badge
-                          variant="light"
-                          color={rom.isPresent ? "green" : "gray"}
+            <CardTable
+              columns={["Game", "ROM", "State", ACTIONS]}
+              minWidth={600}
+            >
+              {roms.map((rom: Rom): ReactElement => (
+                <Table.Tr key={rom.id}>
+                  <Table.Td>{rom.games.join(", ")}</Table.Td>
+                  <Table.Td>
+                    <Text size="sm">{rom.name}</Text>
+                    <Text size="xs" c="dimmed">
+                      {rom.fileName}
+                    </Text>
+                  </Table.Td>
+                  <Table.Td>
+                    <Badge
+                      variant="light"
+                      color={rom.isPresent ? "green" : "gray"}
+                    >
+                      {rom.isPresent ? "Added" : "Missing"}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td ta="right">
+                    {rom.isPresent && (
+                      <Group gap="xs" justify="flex-end" wrap="nowrap">
+                        <Button
+                          component="a"
+                          size="compact-sm"
+                          variant="default"
+                          aria-label={`Download ${rom.name}`}
+                          href={romFileUrl(rom.id)}
+                          download={rom.fileName}
                         >
-                          {rom.isPresent ? "Added" : "Missing"}
-                        </Badge>
-                      </Table.Td>
-                      <Table.Td ta="right">
-                        {rom.isPresent && (
-                          <Group gap="xs" justify="flex-end" wrap="nowrap">
-                            <Button
-                              component="a"
-                              size="compact-sm"
-                              variant="default"
-                              aria-label={`Download ${rom.name}`}
-                              href={romFileUrl(rom.id)}
-                              download={rom.fileName}
-                            >
-                              Download
-                            </Button>
-                            <Button
-                              size="compact-sm"
-                              variant="subtle"
-                              color="gray"
-                              aria-label={`Remove ${rom.name}`}
-                              disabled={sending}
-                              onClick={(): void => setRemoving(rom)}
-                            >
-                              Remove
-                            </Button>
-                          </Group>
-                        )}
-                      </Table.Td>
-                    </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
+                          Download
+                        </Button>
+                        <Button
+                          size="compact-sm"
+                          variant="subtle"
+                          color="gray"
+                          aria-label={`Remove ${rom.name}`}
+                          disabled={sending}
+                          onClick={(): void => setRemoving(rom)}
+                        >
+                          Remove
+                        </Button>
+                      </Group>
+                    )}
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </CardTable>
           )}
         </Stack>
       </FileDrop>

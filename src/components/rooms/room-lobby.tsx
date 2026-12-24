@@ -24,6 +24,7 @@ import {
 import dynamic from "next/dynamic";
 import { useState, type ChangeEvent, type ReactElement } from "react";
 
+import { ACTIONS, CardTable } from "@/components/card-table";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { PageDrop } from "@/components/file-drop";
 import { NoLoader } from "@/components/part-loader";
@@ -171,113 +172,103 @@ export function RoomLobby({
             Share the address of this page to invite people.
           </Text>
         ) : (
-          <Table.ScrollContainer minWidth={560}>
-            <Table verticalSpacing="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Player</Table.Th>
-                  <Table.Th>Game</Table.Th>
-                  <Table.Th>Ready</Table.Th>
-                  <Table.Th aria-label="Actions" />
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {lobby.entries.map(
-                  (entry: LobbyEntry, index: number): ReactElement => {
-                    const { isOwn, isReady } = entry;
-                    const canChange: boolean =
-                      !isGenerating && (isOwn || isAdmin);
-                    return (
-                      <Table.Tr key={entry.id}>
-                        <Table.Td>
+          <CardTable
+            columns={["Player", "Game", "Ready", ACTIONS]}
+            minWidth={560}
+          >
+            {lobby.entries.map(
+              (entry: LobbyEntry, index: number): ReactElement => {
+                const { isOwn, isReady } = entry;
+                const canChange: boolean = !isGenerating && (isOwn || isAdmin);
+                return (
+                  <Table.Tr key={entry.id}>
+                    <Table.Td>
+                      <Text
+                        // Not a paragraph, as the pop-up is in it.
+                        component="div"
+                        size="sm"
+                        fw={isOwn ? 700 : 500}
+                      >
+                        <PlayerFiles
+                          roomId={room.id}
+                          slot={index + 1}
+                          name={entry.name}
+                          game={entry.game}
+                          entryId={entry.id}
+                        >
+                          {/* The slots of the game are in this order. */}
                           <Text
-                            // Not a paragraph, as the pop-up is in it.
-                            component="div"
-                            size="sm"
-                            fw={isOwn ? 700 : 500}
+                            span
+                            inherit
+                            c={playerColor({ slot: index + 1 })}
                           >
-                            <PlayerFiles
-                              roomId={room.id}
-                              slot={index + 1}
-                              name={entry.name}
-                              game={entry.game}
-                              entryId={entry.id}
-                            >
-                              {/* The slots of the game are in this order. */}
-                              <Text
-                                span
-                                inherit
-                                c={playerColor({ slot: index + 1 })}
-                              >
-                                {entry.name}
-                              </Text>
-                            </PlayerFiles>
+                            {entry.name}
                           </Text>
-                          {isOwn && (
-                            <Text size="xs" c="dimmed">
-                              You
-                            </Text>
-                          )}
-                          <SlotPasswordLink
-                            room={room}
-                            player={entry}
-                            isLocked={isGenerating}
-                            onChange={(): void => setLocking(entry)}
-                          />
-                        </Table.Td>
-                        <Table.Td>{entry.game}</Table.Td>
-                        <Table.Td>
-                          {canChange ? (
-                            <Switch
-                              aria-label={`${entry.name} is ready`}
-                              label={isReady ? "Ready" : "Not yet"}
-                              checked={isReady}
-                              disabled={sending}
-                              onChange={(
-                                event: ChangeEvent<HTMLInputElement>,
-                              ): void =>
-                                setReady(entry, event.currentTarget.checked)
-                              }
-                            />
-                          ) : (
-                            <Badge
-                              variant="light"
-                              color={isReady ? "green" : "gray"}
-                            >
-                              {isReady ? "Ready" : "Not yet"}
-                            </Badge>
-                          )}
-                        </Table.Td>
-                        <Table.Td>
-                          {canChange && (
-                            <Group gap="xs" justify="flex-end" wrap="nowrap">
-                              <Button
-                                size="compact-sm"
-                                variant="default"
-                                aria-label={`Change the settings of ${entry.name}`}
-                                onClick={(): void => edit(entry)}
-                              >
-                                Change
-                              </Button>
-                              <Button
-                                size="compact-sm"
-                                variant="subtle"
-                                color="gray"
-                                aria-label={`Remove ${entry.name}`}
-                                onClick={(): void => setRemoving(entry)}
-                              >
-                                Remove
-                              </Button>
-                            </Group>
-                          )}
-                        </Table.Td>
-                      </Table.Tr>
-                    );
-                  },
-                )}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+                        </PlayerFiles>
+                      </Text>
+                      {isOwn && (
+                        <Text size="xs" c="dimmed">
+                          You
+                        </Text>
+                      )}
+                      <SlotPasswordLink
+                        room={room}
+                        player={entry}
+                        isLocked={isGenerating}
+                        onChange={(): void => setLocking(entry)}
+                      />
+                    </Table.Td>
+                    <Table.Td>{entry.game}</Table.Td>
+                    <Table.Td>
+                      {canChange ? (
+                        <Switch
+                          aria-label={`${entry.name} is ready`}
+                          label={isReady ? "Ready" : "Not yet"}
+                          checked={isReady}
+                          disabled={sending}
+                          onChange={(
+                            event: ChangeEvent<HTMLInputElement>,
+                          ): void =>
+                            setReady(entry, event.currentTarget.checked)
+                          }
+                        />
+                      ) : (
+                        <Badge
+                          variant="light"
+                          color={isReady ? "green" : "gray"}
+                        >
+                          {isReady ? "Ready" : "Not yet"}
+                        </Badge>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      {canChange && (
+                        <Group gap="xs" justify="flex-end" wrap="nowrap">
+                          <Button
+                            size="compact-sm"
+                            variant="default"
+                            aria-label={`Change the settings of ${entry.name}`}
+                            onClick={(): void => edit(entry)}
+                          >
+                            Change
+                          </Button>
+                          <Button
+                            size="compact-sm"
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Remove ${entry.name}`}
+                            onClick={(): void => setRemoving(entry)}
+                          >
+                            Remove
+                          </Button>
+                        </Group>
+                      )}
+                    </Table.Td>
+                  </Table.Tr>
+                );
+              },
+            )}
+          </CardTable>
         )}
         {own.length > 0 && !isGenerating && (
           <Text size="sm" c="dimmed">

@@ -13,7 +13,6 @@ import {
 
 import { PartLoader } from "@/components/part-loader";
 import { keepSettings, keepSettingsOnBack } from "@/lib/address";
-import { useRoomActivity } from "@/lib/room-activity";
 import { DEFAULT_TAB, findTab, type RoomTab } from "@/lib/room-paths";
 
 type PanelProps = { client: Client };
@@ -81,12 +80,15 @@ const TABS: Record<RoomTab, TabContent> = {
 const TAB_ENTRIES = Object.entries(TABS) as [RoomTab, TabContent][];
 
 /** The room's hints, the player's checks and items, and a PopTracker pack. */
-export function RoomTabs({ client }: PanelProps): ReactElement {
+export function RoomTabs({
+  client,
+  hasHistory,
+}: PanelProps & {
+  /** Only the rooms of this website keep it. */
+  hasHistory: boolean;
+}): ReactElement {
   const router = useRouter();
   const current: RoomTab = findTab(usePathname()) ?? DEFAULT_TAB;
-  // Only the rooms of this website keep it.
-  const hasHistory: boolean =
-    useRoomActivity(client) !== null || current === "history";
   // A tab starts when it is first opened, then stays: Next.js only keeps the last
   // pages, and stops what runs in them, which would restart the tracker and the map.
   const [opened, setOpened] = useState<readonly RoomTab[]>([current]);
@@ -108,7 +110,8 @@ export function RoomTabs({ client }: PanelProps): ReactElement {
         // The default mode resets the map each time its tab is left.
         keepMountedMode="display-none"
       >
-        <Tabs.List aria-label="Room">
+        {/* Phones have the bar at the bottom, see room-nav.tsx. */}
+        <Tabs.List aria-label="Room" visibleFrom="sm">
           {TAB_ENTRIES.filter(
             ([tab]: [RoomTab, TabContent]): boolean =>
               tab !== "history" || hasHistory,
@@ -135,7 +138,7 @@ export function RoomTabs({ client }: PanelProps): ReactElement {
         </Tabs.List>
         {TAB_ENTRIES.map(
           ([tab, { Panel }]: [RoomTab, TabContent]): ReactElement => (
-            <Tabs.Panel key={tab} value={tab} pt="md">
+            <Tabs.Panel key={tab} value={tab} pt={{ base: 0, sm: "md" }}>
               {opened.includes(tab) && <Panel client={client} />}
             </Tabs.Panel>
           ),

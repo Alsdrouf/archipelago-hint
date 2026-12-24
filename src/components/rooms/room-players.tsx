@@ -5,6 +5,7 @@ import { Anchor, Button, Group, Table, Text } from "@mantine/core";
 import dynamic from "next/dynamic";
 import { useState, type ReactElement } from "react";
 
+import { ACTIONS, CardTable } from "@/components/card-table";
 import { SlotPasswordLink } from "@/components/rooms/slot-password-link";
 import { NoLoader } from "@/components/part-loader";
 import { PlayerFiles } from "@/components/player-files";
@@ -65,103 +66,99 @@ export function RoomPlayers({ room }: RoomPlayersProps): ReactElement {
 
   return (
     <>
-      <Table.ScrollContainer minWidth={640}>
-        <Table verticalSpacing="xs">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Player</Table.Th>
-              <Table.Th>Game</Table.Th>
-              {hasGoals && <Table.Th>Goal</Table.Th>}
-              <Table.Th>Files</Table.Th>
-              <Table.Th aria-label="Actions" />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {room.players.map((player: RoomPlayer): ReactElement => {
-              const { isOwn } = player;
-              return (
-                <Table.Tr key={player.slot}>
-                  <Table.Td>
-                    <Text
-                      // Not a paragraph, as the pop-up of the player is in it.
-                      component="div"
-                      size="sm"
-                      fw={isOwn ? 700 : 500}
-                    >
-                      <PlayerFiles
-                        roomId={room.id}
-                        slot={player.slot}
-                        name={player.name}
-                        game={player.game}
-                      >
-                        <Text span inherit c={playerColor(player)}>
-                          {player.name}
-                        </Text>
-                      </PlayerFiles>
+      <CardTable
+        columns={[
+          "Player",
+          "Game",
+          ...(hasGoals ? ["Goal"] : []),
+          "Files",
+          ACTIONS,
+        ]}
+        minWidth={640}
+      >
+        {room.players.map((player: RoomPlayer): ReactElement => {
+          const { isOwn } = player;
+          return (
+            <Table.Tr key={player.slot}>
+              <Table.Td>
+                <Text
+                  // Not a paragraph, as the pop-up of the player is in it.
+                  component="div"
+                  size="sm"
+                  fw={isOwn ? 700 : 500}
+                >
+                  <PlayerFiles
+                    roomId={room.id}
+                    slot={player.slot}
+                    name={player.name}
+                    game={player.game}
+                  >
+                    <Text span inherit c={playerColor(player)}>
+                      {player.name}
                     </Text>
-                    {isOwn && (
-                      <Text size="xs" c="dimmed">
-                        You
-                      </Text>
-                    )}
-                    <SlotPasswordLink
-                      room={room}
-                      player={player}
-                      onChange={(): void => setChanging(player)}
-                    />
-                  </Table.Td>
-                  <Table.Td>{player.game}</Table.Td>
-                  {hasGoals && (
-                    <Table.Td>
-                      <PlayerGoalText goal={player.goal} />
-                    </Table.Td>
+                  </PlayerFiles>
+                </Text>
+                {isOwn && (
+                  <Text size="xs" c="dimmed">
+                    You
+                  </Text>
+                )}
+                <SlotPasswordLink
+                  room={room}
+                  player={player}
+                  onChange={(): void => setChanging(player)}
+                />
+              </Table.Td>
+              <Table.Td>{player.game}</Table.Td>
+              {hasGoals && (
+                <Table.Td>
+                  <PlayerGoalText goal={player.goal} />
+                </Table.Td>
+              )}
+              <Table.Td>
+                {player.files.length > 0 ? (
+                  <RoomFiles roomId={room.id} files={player.files} />
+                ) : (
+                  <Text size="sm" c="dimmed">
+                    Needs no file
+                  </Text>
+                )}
+                {player.settingsId !== null && (
+                  <Anchor
+                    component="button"
+                    type="button"
+                    size="sm"
+                    aria-label={`Settings of ${player.name}`}
+                    onClick={(): void => setShown(player)}
+                  >
+                    Settings (YAML)
+                  </Anchor>
+                )}
+              </Table.Td>
+              <Table.Td>
+                <Group gap="xs" justify="flex-end" wrap="nowrap">
+                  {room.management !== null && (
+                    <PlayerActions room={room} player={player} />
                   )}
-                  <Table.Td>
-                    {player.files.length > 0 ? (
-                      <RoomFiles roomId={room.id} files={player.files} />
-                    ) : (
-                      <Text size="sm" c="dimmed">
-                        Needs no file
-                      </Text>
-                    )}
-                    {player.settingsId !== null && (
-                      <Anchor
-                        component="button"
-                        type="button"
-                        size="sm"
-                        aria-label={`Settings of ${player.name}`}
-                        onClick={(): void => setShown(player)}
-                      >
-                        Settings (YAML)
-                      </Anchor>
-                    )}
-                  </Table.Td>
-                  <Table.Td>
-                    <Group gap="xs" justify="flex-end" wrap="nowrap">
-                      {room.management !== null && (
-                        <PlayerActions room={room} player={player} />
-                      )}
-                      <Button
-                        size="compact-sm"
-                        variant={isOwn ? "filled" : "default"}
-                        aria-label={`Open the hints of ${player.name}`}
-                        disabled={room.state === "stopped"}
-                        onClick={(): void =>
-                          player.hasPassword || roomPassword === null
-                            ? setLocked(player)
-                            : open(player, roomPassword)
-                        }
-                      >
-                        Open hints
-                      </Button>
-                    </Group>
-                  </Table.Td>
-                </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+                  <Button
+                    size="compact-sm"
+                    variant={isOwn ? "filled" : "default"}
+                    aria-label={`Open the hints of ${player.name}`}
+                    disabled={room.state === "stopped"}
+                    onClick={(): void =>
+                      player.hasPassword || roomPassword === null
+                        ? setLocked(player)
+                        : open(player, roomPassword)
+                    }
+                  >
+                    Open hints
+                  </Button>
+                </Group>
+              </Table.Td>
+            </Table.Tr>
+          );
+        })}
+      </CardTable>
       {changing !== null && (
         <SlotPasswordModal
           path={`/rooms/${room.id}/players/${String(changing.slot)}`}

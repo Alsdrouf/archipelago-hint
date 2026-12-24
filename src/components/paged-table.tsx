@@ -1,13 +1,15 @@
 "use client";
 
-import { Button, Table } from "@mantine/core";
+import { Button } from "@mantine/core";
 import { useState, type ReactElement } from "react";
+
+import { CardTable, type Column } from "@/components/card-table";
 
 /** Some games have thousands of rows, too many to draw at once. */
 const PAGE_SIZE: number = 200;
 
 type PagedTableProps<T> = {
-  columns: readonly string[];
+  columns: readonly Column[];
   rows: readonly T[];
   renderRow: (row: T) => ReactElement;
 };
@@ -20,27 +22,25 @@ export function PagedTable<T>({
 }: PagedTableProps<T>): ReactElement {
   const [limit, setLimit] = useState<number>(PAGE_SIZE);
   return (
-    <Table.ScrollContainer minWidth={600} maxHeight={560}>
-      <Table stickyHeader highlightOnHover verticalSpacing="xs">
-        <Table.Thead>
-          <Table.Tr>
-            {columns.map((column: string): ReactElement => (
-              <Table.Th key={column}>{column}</Table.Th>
-            ))}
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>{rows.slice(0, limit).map(renderRow)}</Table.Tbody>
-      </Table>
-      {rows.length > limit && (
-        <Button
-          variant="default"
-          fullWidth
-          mt="xs"
-          onClick={(): void => setLimit(limit + PAGE_SIZE)}
-        >
-          Show more ({rows.length - limit} left)
-        </Button>
-      )}
-    </Table.ScrollContainer>
+    <CardTable
+      columns={columns}
+      minWidth={600}
+      maxHeight={560}
+      highlightOnHover
+      footer={
+        rows.length > limit && (
+          <Button
+            variant="default"
+            fullWidth
+            mt="xs"
+            onClick={(): void => setLimit(limit + PAGE_SIZE)}
+          >
+            Show more ({rows.length - limit} left)
+          </Button>
+        )
+      }
+    >
+      {rows.slice(0, limit).map(renderRow)}
+    </CardTable>
   );
 }

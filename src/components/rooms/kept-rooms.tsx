@@ -14,6 +14,7 @@ import {
 } from "@mantine/core";
 import { useState, type ReactElement } from "react";
 
+import { ACTIONS, CardTable } from "@/components/card-table";
 import { ClickableRow } from "@/components/clickable-row";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { RoomSummaryView } from "@/components/rooms/room-summary-view";
@@ -54,62 +55,47 @@ export function KeptRooms({
         )}
         {error !== null && <Alert color="red">{error}</Alert>}
         {rooms.length > 0 && (
-          <Table.ScrollContainer minWidth={480}>
-            <Table highlightOnHover verticalSpacing="xs">
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Game</Table.Th>
-                  <Table.Th>Players</Table.Th>
-                  <Table.Th>Last active</Table.Th>
-                  <Table.Th aria-label="Actions" />
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {rooms.map((room: RoomSummary): ReactElement => (
-                  <ClickableRow
-                    key={room.id}
-                    onOpen={(): void => setShown(room)}
-                  >
-                    <Table.Td style={{ overflowWrap: "anywhere" }}>
-                      {room.name}
-                      {room.state === "lobby" && (
-                        <Text size="xs" c="dimmed">
-                          Still a lobby
-                        </Text>
-                      )}
-                    </Table.Td>
-                    <Table.Td>{room.players.length}</Table.Td>
-                    <Table.Td>{formatTime(room.lastActiveAt)}</Table.Td>
-                    <Table.Td>
-                      <Group gap="xs" justify="flex-end" wrap="nowrap">
-                        <Button
-                          size="compact-sm"
-                          variant="default"
-                          aria-label={`Open ${room.name} again`}
-                          onClick={(): void =>
-                            setAsked({ action: "open", room })
-                          }
-                        >
-                          Open again
-                        </Button>
-                        <Button
-                          size="compact-sm"
-                          variant="subtle"
-                          color="gray"
-                          aria-label={`Delete ${room.name}`}
-                          onClick={(): void =>
-                            setAsked({ action: "delete", room })
-                          }
-                        >
-                          Delete
-                        </Button>
-                      </Group>
-                    </Table.Td>
-                  </ClickableRow>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+          <CardTable
+            columns={["Game", "Players", "Last active", ACTIONS]}
+            minWidth={480}
+            highlightOnHover
+          >
+            {rooms.map((room: RoomSummary): ReactElement => (
+              <ClickableRow key={room.id} onOpen={(): void => setShown(room)}>
+                <Table.Td style={{ overflowWrap: "anywhere" }}>
+                  {room.name}
+                  {room.state === "lobby" && (
+                    <Text size="xs" c="dimmed">
+                      Still a lobby
+                    </Text>
+                  )}
+                </Table.Td>
+                <Table.Td>{room.players.length}</Table.Td>
+                <Table.Td>{formatTime(room.lastActiveAt)}</Table.Td>
+                <Table.Td>
+                  <Group gap="xs" justify="flex-end" wrap="nowrap">
+                    <Button
+                      size="compact-sm"
+                      variant="default"
+                      aria-label={`Open ${room.name} again`}
+                      onClick={(): void => setAsked({ action: "open", room })}
+                    >
+                      Open again
+                    </Button>
+                    <Button
+                      size="compact-sm"
+                      variant="subtle"
+                      color="gray"
+                      aria-label={`Delete ${room.name}`}
+                      onClick={(): void => setAsked({ action: "delete", room })}
+                    >
+                      Delete
+                    </Button>
+                  </Group>
+                </Table.Td>
+              </ClickableRow>
+            ))}
+          </CardTable>
         )}
       </Stack>
       {shown !== null && (

@@ -5,6 +5,7 @@ import { Card, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import type { Client } from "archipelago.js";
 import { useMemo, type ReactElement } from "react";
 
+import { CardTable, type Column } from "@/components/card-table";
 import { ColoredPart } from "@/components/colored-part";
 import { ProgressChart } from "@/components/progress-chart";
 import { formatDuration, formatTime } from "@/lib/format";
@@ -55,6 +56,17 @@ function describeFinish({ activity }: PlayerResult): string {
     ? "Yes"
     : formatTime(new Date(activity.finishedAt * 1000).toISOString());
 }
+
+const RESULT_COLUMNS: readonly Column[] = [
+  "#",
+  "Player",
+  "Goal",
+  "Checks",
+  "Played",
+  { name: "Sent", title: "Items found for others" },
+  { name: "Received", title: "Items that others found for them" },
+  { name: "Longest break", title: "The longest time between two checks" },
+];
 
 /** How the game went, or how it goes until now. */
 export function RoomResults({
@@ -129,49 +141,29 @@ export function RoomResults({
           />
         </div>
       )}
-      <Table.ScrollContainer minWidth={760}>
-        <Table verticalSpacing="xs">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>#</Table.Th>
-              <Table.Th>Player</Table.Th>
-              <Table.Th>Goal</Table.Th>
-              <Table.Th>Checks</Table.Th>
-              <Table.Th>Played</Table.Th>
-              <Table.Th title="Items found for others">Sent</Table.Th>
-              <Table.Th title="Items that others found for them">
-                Received
-              </Table.Th>
-              <Table.Th title="The longest time between two checks">
-                Longest break
-              </Table.Th>
+      <CardTable columns={RESULT_COLUMNS} minWidth={760}>
+        {results.map((result: PlayerResult): ReactElement => {
+          const { slot, place, sent, received, longestBreak } = result;
+          const { checked, total, playedSeconds } = result.activity;
+          return (
+            <Table.Tr key={slot}>
+              <Table.Td>{place ?? "–"}</Table.Td>
+              <Table.Td>{player(slot)}</Table.Td>
+              <Table.Td>{describeFinish(result)}</Table.Td>
+              <Table.Td>
+                {checked} of {total} (
+                {toPercentage({ checked, total, exact: true })}%)
+              </Table.Td>
+              <Table.Td>{formatDuration(playedSeconds)}</Table.Td>
+              <Table.Td>{sent}</Table.Td>
+              <Table.Td>{received}</Table.Td>
+              <Table.Td>
+                {longestBreak > 0 ? formatDuration(longestBreak) : "–"}
+              </Table.Td>
             </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {results.map((result: PlayerResult): ReactElement => {
-              const { slot, place, sent, received, longestBreak } = result;
-              const { checked, total, playedSeconds } = result.activity;
-              return (
-                <Table.Tr key={slot}>
-                  <Table.Td>{place ?? "–"}</Table.Td>
-                  <Table.Td>{player(slot)}</Table.Td>
-                  <Table.Td>{describeFinish(result)}</Table.Td>
-                  <Table.Td>
-                    {checked} of {total} (
-                    {toPercentage({ checked, total, exact: true })}%)
-                  </Table.Td>
-                  <Table.Td>{formatDuration(playedSeconds)}</Table.Td>
-                  <Table.Td>{sent}</Table.Td>
-                  <Table.Td>{received}</Table.Td>
-                  <Table.Td>
-                    {longestBreak > 0 ? formatDuration(longestBreak) : "–"}
-                  </Table.Td>
-                </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+          );
+        })}
+      </CardTable>
       <Text size="xs" c="dimmed">
         Items that a release or a collect gave out at once don&apos;t count as
         sent or received. Play time and times are only known since this website

@@ -6,13 +6,13 @@ import {
   Button,
   Group,
   Loader,
-  ScrollArea,
   Stack,
   Table,
   Text,
 } from "@mantine/core";
 import { useState, type ReactElement } from "react";
 
+import { ACTIONS, CardTable } from "@/components/card-table";
 import { ConfirmModal } from "@/components/confirm-modal";
 import { callApi, errorMessage } from "@/lib/api";
 import { formatBytes, formatTime } from "@/lib/format";
@@ -75,36 +75,28 @@ export function RoomBackups({ roomId }: { roomId: string }): ReactElement {
         </Text>
       )}
       {data !== null && data.backups.length > 0 && (
-        <ScrollArea.Autosize mah={360}>
-          <Table verticalSpacing="xs">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Made</Table.Th>
-                <Table.Th>Why</Table.Th>
-                <Table.Th>Size</Table.Th>
-                <Table.Th aria-label="Actions" />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {data.backups.map((backup: Backup): ReactElement => (
-                <Table.Tr key={backup.name}>
-                  <Table.Td>{formatTime(backup.createdAt)}</Table.Td>
-                  <Table.Td>{REASONS[backup.reason]}</Table.Td>
-                  <Table.Td>{formatBytes(backup.size)}</Table.Td>
-                  <Table.Td ta="right">
-                    <Button
-                      size="compact-sm"
-                      variant="default"
-                      onClick={(): void => setChosen(backup)}
-                    >
-                      Go back to this
-                    </Button>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </ScrollArea.Autosize>
+        <CardTable
+          columns={["Made", "Why", "Size", ACTIONS]}
+          minWidth={420}
+          maxHeight={360}
+        >
+          {data.backups.map((backup: Backup): ReactElement => (
+            <Table.Tr key={backup.name}>
+              <Table.Td>{formatTime(backup.createdAt)}</Table.Td>
+              <Table.Td>{REASONS[backup.reason]}</Table.Td>
+              <Table.Td>{formatBytes(backup.size)}</Table.Td>
+              <Table.Td ta="right">
+                <Button
+                  size="compact-sm"
+                  variant="default"
+                  onClick={(): void => setChosen(backup)}
+                >
+                  Go back to this
+                </Button>
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </CardTable>
       )}
       {chosen !== null && (
         <ConfirmModal

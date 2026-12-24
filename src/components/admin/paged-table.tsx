@@ -1,17 +1,10 @@
 "use client";
 
-import {
-  Alert,
-  Group,
-  Loader,
-  Pagination,
-  Stack,
-  Table,
-  Text,
-} from "@mantine/core";
+import { Alert, Group, Loader, Pagination, Stack, Text } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { useState, type ReactElement, type ReactNode } from "react";
 
+import { CardTable, type Column } from "@/components/card-table";
 import { useApi, type ApiData } from "@/lib/use-api";
 
 const SEARCH_DELAY_MS = 300;
@@ -28,8 +21,7 @@ type PagedTableProps<T extends Found> = {
   minWidth: number;
   /** How often to look for new ones. */
   refreshMs?: number;
-  /** The row with the names of the columns. */
-  head: ReactNode;
+  columns: readonly Column[];
   children: (found: T) => ReactNode;
 };
 
@@ -40,7 +32,7 @@ export function PagedTable<T extends Found>({
   nouns: [one, several],
   minWidth,
   refreshMs,
-  head,
+  columns,
   children,
 }: PagedTableProps<T>): ReactElement {
   const [page, setPage] = useState<number>(1);
@@ -79,12 +71,9 @@ export function PagedTable<T extends Found>({
         </Text>
       )}
       {found !== null && found.total > 0 && (
-        <Table.ScrollContainer minWidth={minWidth}>
-          <Table verticalSpacing="xs">
-            <Table.Thead>{head}</Table.Thead>
-            <Table.Tbody>{children(found)}</Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+        <CardTable columns={columns} minWidth={minWidth}>
+          {children(found)}
+        </CardTable>
       )}
       {found !== null && (
         <Group justify="space-between">

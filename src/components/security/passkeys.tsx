@@ -68,6 +68,7 @@ export function PasskeysSection({
           <Button
             size="xs"
             variant="default"
+            flex="none"
             aria-label={`Remove ${passkey.name}`}
             onClick={(): void => setRemoving(passkey)}
           >

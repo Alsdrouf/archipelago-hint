@@ -10,14 +10,19 @@ import { PAGE_WIDTH } from "@/lib/page-width";
 /** The box at the top of every page. */
 export function TopBar(): ReactElement {
   return (
-    <Container size={PAGE_WIDTH} w="100%" pt="lg">
-      <Paper component="header" withBorder px="lg" py="sm">
+    <Container size={PAGE_WIDTH} w="100%" pt={{ base: "xs", sm: "lg" }}>
+      <Paper
+        component="header"
+        withBorder
+        px={{ base: "sm", sm: "lg" }}
+        py={{ base: "xs", sm: "sm" }}
+      >
         <Group justify="space-between" gap="xs">
           {/* Both depend on the address, which pages for any room don't know yet. */}
           <Suspense fallback={<Text fw={700}>{APP_NAME}</Text>}>
             <SiteTitle />
           </Suspense>
-          <Group gap="sm">
+          <Group gap="xs">
             <Suspense fallback={null}>
               <SiteMenu />
             </Suspense>

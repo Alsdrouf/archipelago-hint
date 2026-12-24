@@ -1,0 +1,108 @@
+/* On phones, each row is a card with its columns under each other. The names of the
+   columns, which are at the top of the table elsewhere, are then in front of each cell. */
+@media (max-width: 47.99em) {
+  .frame {
+    --table-min-width: 0 !important;
+    max-height: none !important;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table tr {
+    display: block;
+    padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+    border: 1px solid var(--mantine-color-default-border);
+    border-radius: var(--mantine-radius-md);
+  }
+
+  .table tr + tr {
+    margin-top: var(--mantine-spacing-xs);
+  }
+
+  .table td {
+    position: relative;
+    display: var(--cell, block);
+    max-width: none;
+    min-height: 1.5rem;
+    padding: 0.1rem 0 0.1rem var(--name-width, 6.75rem);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .table td + td {
+    margin-inline-end: var(--mantine-spacing-xs);
+  }
+
+  .table td:empty {
+    display: none;
+  }
+
+  /* Buttons next to each other. */
+  .table td > :global(.mantine-Group-root) {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .table td::before {
+    content: var(--name, "");
+    position: absolute;
+    left: 0;
+    width: 6.25rem;
+    font-size: var(--mantine-font-size-xs);
+    line-height: 1.7;
+    font-weight: 500;
+    color: var(--mantine-color-dimmed);
+  }
+
+  .table td:nth-child(1) {
+    --name: var(--name-1);
+    --name-width: var(--name-width-1);
+    --cell: var(--cell-1);
+  }
+  .table td:nth-child(2) {
+    --name: var(--name-2);
+    --name-width: var(--name-width-2);
+    --cell: var(--cell-2);
+  }
+  .table td:nth-child(3) {
+    --name: var(--name-3);
+    --name-width: var(--name-width-3);
+    --cell: var(--cell-3);
+  }
+  .table td:nth-child(4) {
+    --name: var(--name-4);
+    --name-width: var(--name-width-4);
+    --cell: var(--cell-4);
+  }
+  .table td:nth-child(5) {
+    --name: var(--name-5);
+    --name-width: var(--name-width-5);
+    --cell: var(--cell-5);
+  }
+  .table td:nth-child(6) {
+    --name: var(--name-6);
+    --name-width: var(--name-width-6);
+    --cell: var(--cell-6);
+  }
+  .table td:nth-child(7) {
+    --name: var(--name-7);
+    --name-width: var(--name-width-7);
+    --cell: var(--cell-7);
+  }
+  .table td:nth-child(8) {
+    --name: var(--name-8);
+    --name-width: var(--name-width-8);
+    --cell: var(--cell-8);
+  }
+}

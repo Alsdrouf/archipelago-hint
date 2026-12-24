@@ -36,7 +36,14 @@ function writeSettings(): void {
 }
 
 /** The address of another page, with the same settings. For opening it right away. */
-export function keepSettings(path: string): string {
+export function keepSettings(
+  path: string,
+  /** What becomes different at the same time. */
+  changes: Record<string, string | null> = {},
+): string {
+  for (const [name, value] of Object.entries(changes)) {
+    settings.set(name, value);
+  }
   // Changing the address while the other page opens would stop that.
   clearTimeout(timer);
   return getAddress(path);
@@ -104,7 +111,10 @@ export function useAddressState<T extends string>(
     return allowed.find((option: T): boolean => option === saved) ?? usual;
   });
   useEffect((): void => {
-    settings.set(name, value === usual ? null : value);
+    const next: string | null = value === usual ? null : value;
+    // Done already when another page opened with it.
+    if (settings.get(name) === next) return;
+    settings.set(name, next);
     clearTimeout(timer);
     timer = setTimeout(writeSettings, WRITE_DELAY_MS);
   }, [name, usual, value]);

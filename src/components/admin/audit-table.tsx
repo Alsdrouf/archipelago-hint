@@ -243,14 +243,7 @@ function Logs({ path, query, context, isInRoom }: LogsProps): ReactElement {
         nouns={["entry", "entries"]}
         minWidth={640}
         refreshMs={REFRESH_MS}
-        head={
-          <Table.Tr>
-            <Table.Th>When</Table.Th>
-            <Table.Th>Who</Table.Th>
-            <Table.Th>What</Table.Th>
-            <Table.Th>Details</Table.Th>
-          </Table.Tr>
-        }
+        columns={["When", "Who", "What", "Details"]}
       >
         {({ entries }: AuditResponse): ReactElement => (
           <AuditRows entries={entries} isInRoom={isInRoom} />

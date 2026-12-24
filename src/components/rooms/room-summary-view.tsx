@@ -22,6 +22,7 @@ import {
 } from "@mantine/core";
 import { useState, type ReactElement, type ReactNode } from "react";
 
+import { CardTable } from "@/components/card-table";
 import { RoomLogs } from "@/components/admin/audit-table";
 import { YamlView } from "@/components/games/yaml-view";
 import { PartLoader } from "@/components/part-loader";
@@ -256,62 +257,55 @@ export function RoomSummaryView({ room }: { room: RoomSummary }): ReactElement {
         </Text>
       )}
       {players.length > 0 && (
-        <Table.ScrollContainer minWidth={640} maxHeight={MAX_HEIGHT}>
-          <Table stickyHeader verticalSpacing="xs">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Player</Table.Th>
-                <Table.Th>Game</Table.Th>
-                {hasGame && <Table.Th miw={200}>Progress</Table.Th>}
-                <Table.Th>Files</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {players.map((player: ShownPlayer): ReactElement => (
-                <Table.Tr key={player.slot}>
-                  <Table.Td>
-                    <Text size="sm" fw={500} c={playerColor(player)}>
-                      {player.name}
+        <CardTable
+          columns={[
+            "Player",
+            "Game",
+            ...(hasGame ? [{ name: "Progress", minWidth: 200 }] : []),
+            "Files",
+          ]}
+          minWidth={640}
+          maxHeight={MAX_HEIGHT}
+        >
+          {players.map((player: ShownPlayer): ReactElement => (
+            <Table.Tr key={player.slot}>
+              <Table.Td>
+                <Text size="sm" fw={500} c={playerColor(player)}>
+                  {player.name}
+                </Text>
+              </Table.Td>
+              <Table.Td>
+                {player.game}
+                {player.goal !== null && (
+                  <PlayerGoalText goal={player.goal} size="xs" label="Goal: " />
+                )}
+              </Table.Td>
+              {hasGame && <Table.Td>{renderProgress(player)}</Table.Td>}
+              <Table.Td>
+                {player.files.length > 0 ? (
+                  <RoomFiles roomId={room.id} files={player.files} />
+                ) : (
+                  hasGame && (
+                    <Text size="sm" c="dimmed">
+                      Needs no file
                     </Text>
-                  </Table.Td>
-                  <Table.Td>
-                    {player.game}
-                    {player.goal !== null && (
-                      <PlayerGoalText
-                        goal={player.goal}
-                        size="xs"
-                        label="Goal: "
-                      />
-                    )}
-                  </Table.Td>
-                  {hasGame && <Table.Td>{renderProgress(player)}</Table.Td>}
-                  <Table.Td>
-                    {player.files.length > 0 ? (
-                      <RoomFiles roomId={room.id} files={player.files} />
-                    ) : (
-                      hasGame && (
-                        <Text size="sm" c="dimmed">
-                          Needs no file
-                        </Text>
-                      )
-                    )}
-                    {player.settingsId !== null && (
-                      <Anchor
-                        component="button"
-                        type="button"
-                        size="sm"
-                        aria-label={`Settings of ${player.name}`}
-                        onClick={(): void => setShown(player)}
-                      >
-                        Settings (YAML)
-                      </Anchor>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+                  )
+                )}
+                {player.settingsId !== null && (
+                  <Anchor
+                    component="button"
+                    type="button"
+                    size="sm"
+                    aria-label={`Settings of ${player.name}`}
+                    onClick={(): void => setShown(player)}
+                  >
+                    Settings (YAML)
+                  </Anchor>
+                )}
+              </Table.Td>
+            </Table.Tr>
+          ))}
+        </CardTable>
       )}
       {otherFiles.length > 0 && (
         <Fact label="Other files, such as the spoiler log">
